@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: styleai
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.1"
+      - key: HOST
+        value: "0.0.0.0"

@@ -1,40 +1,40 @@
 # Déploiement et maintenance
 
+## Architecture préparée
+
+Le dépôt contient `render.yaml` pour publier le site statique et l'API Node dans un même service Render. La configuration choisit l'offre Free en région de Francfort, utilise `npm ci` et `npm start`, fixe Node 24.22.1 et déclare `/api/health` comme contrôle de santé. Le serveur écoute sur `0.0.0.0` et le port `PORT` fourni par Render.
+
+Voir [`DEPLOIEMENT.md`](../../DEPLOIEMENT.md) pour la mise en service, les limites, la maintenance et les sauvegardes.
+
 ## État identifié
 
-`firebase.json` déclare Firebase Hosting avec `public/` et les règles/index Firestore associés. Le dépôt ne contient pas de configuration de déploiement du serveur Node, de workflow CI/CD GitHub Actions, ni de preuve de publication effective. Le compte-rendu indique un usage local et un déploiement non réalisé ; cela reste cohérent avec l'absence de configuration d'hébergement Node observable.
-
-La configuration Hosting règle explicitement les headers cache : HTML, JS et CSS sans cache; images et ressources visuelles avec une semaine. Elle n'ajoute pas d'en-têtes de sécurité globaux, de CSP ou de réécriture API. `firebase.json` fournit donc une configuration partielle d'hébergement statique, pas une procédure complète de production.
-
-Le backend est requis pour l'API `/api/*`. Hosting statique seul ne sert pas `server.js` et ne fournit pas ces routes, même si `api-client.js` prévoit un repli vers une validation locale.
+Firebase Hosting ne sert que les fichiers statiques déclarés dans `public/`; il ne lance pas `server.js`. Render est retenu pour conserver l'API et le frontend sur une même origine et éviter une configuration de proxy.
 
 ## Procédure locale
 
-1. Installer les dépendances avec `npm install`.
-2. Vérifier la configuration Firebase et les restrictions fournisseur.
-3. Démarrer `npm start` et contrôler `/api/health`.
-4. Exécuter `npm test`.
-5. Pour Firebase Hosting, utiliser `firebase deploy --only hosting` depuis un environnement Firebase CLI configuré. Cette commande suppose une authentification et un projet autorisé ; aucun projet d'environnement n'est épinglé par le script npm.
-6. Déployer séparément l'API Node sur un hôte compatible, puis faire pointer les appels `/api/*` vers ce service si l'application est servie par Hosting. Ce raccordement est à concevoir et n'est pas fourni par `firebase.json`.
+1. Installer les dépendances avec `npm ci`.
+2. Démarrer `npm start` et contrôler `/api/health`.
+3. Exécuter `npm test`.
+4. Relier le dépôt GitHub à Render et appliquer le Blueprint `render.yaml`.
+5. Ajouter le domaine Render aux domaines autorisés de Firebase Authentication.
+6. Contrôler les règles Firestore, les restrictions de clé Firebase et les règles du preset Cloudinary.
 
-La commande `firebase deploy --only hosting` est une procédure générique possible avec Firebase CLI installé, mais le dépôt n'épingle ni CLI ni identifiant de projet par script. Les règles Firestore sont déployées séparément (par exemple `firebase deploy --only firestore:rules`); le déploiement Hosting seul ne met pas à jour ces règles.
+La configuration de Render ne déploie pas les règles Firestore. Utiliser `firebase deploy --only firestore:rules` séparément si elles ont été modifiées et après authentification Firebase CLI.
 
 ## Maintenance et dépannage
 
 | Symptôme | Vérifications |
 |---|---|
-| Page blanche ou imports en échec | servir par HTTP plutôt que `file://`, vérifier l'accès aux CDN et la console navigateur |
-| Connexion ou lecture Firestore refusée | projet Firebase, domaine autorisé, état Auth, UID et règles déployées |
-| Image absente | statut upload Cloudinary, preset, taille/type et URL HTTPS retournée |
-| Classification indisponible | réseau jsDelivr, téléchargement du modèle, mémoire et format de l'image ; corriger manuellement le type |
-| Météo absente | API Open-Meteo, ville géocodée, dates hors période disponible |
-| Tenue impossible | complétude du dressing selon le style, notamment base autorisée et couche chaude |
-| API de validation inaccessible | serveur Node actif ; le client peut utiliser la validation locale |
+| Échec de démarrage | Journaux Render, commande `npm start`, port `PORT` et hôte `0.0.0.0` |
+| Page accessible mais API en erreur | `/api/health`, puis journaux Render |
+| Connexion ou lecture Firestore refusée | Domaine autorisé Firebase Auth, état Auth, UID et règles déployées |
+| Image absente | État du téléversement Cloudinary, preset et URL HTTPS retournée |
+| Classification indisponible | Réseau jsDelivr, modèle, mémoire et format de l'image |
+| Météo absente | API Open-Meteo, ville géocodée et dates demandées |
+| Premier accès lent | Réveil du service Render gratuit après inactivité |
 
-## Sauvegardes
+## Sauvegardes et santé
 
-Aucune procédure d'export ou de sauvegarde planifiée des collections Firestore n'est livrée. Prévoir un mécanisme administré côté projet Firebase et tester la restauration avant un usage de production.
+Les données sont stockées dans Firestore et les images dans Cloudinary ; le disque Render est éphémère. Le dépôt ne fournit pas de sauvegarde ou de restauration automatisée Firestore. Mettre en place des exports depuis Google Cloud et vérifier une restauration avant de compter sur cette procédure.
 
-## Signaux opérationnels disponibles
-
-Le seul endpoint de santé est `/api/health`; il confirme que le processus Node répond et donne son heure serveur. Il ne vérifie pas Firebase, Cloudinary, Open-Meteo ni la disponibilité du modèle. Le serveur écrit les exceptions inattendues dans `console.error`; les pages utilisent aussi `console.warn`/`console.error`. Aucun service centralisé de collecte, métrique applicative, suivi d'erreur ou endpoint readiness séparé n'est déclaré.
+`/api/health` confirme que le processus Node répond. Il ne vérifie pas Firebase, Cloudinary, Open-Meteo ni le modèle de classification. Les journaux du serveur sont disponibles dans Render ; aucune métrique ou collecte d'erreurs centralisée n'est configurée.

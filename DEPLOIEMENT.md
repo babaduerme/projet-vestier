@@ -1,0 +1,57 @@
+# Déploiement de StyleAI sur Render
+
+## Architecture
+
+Render héberge l'application statique et son API Node.js dans un seul service web. Les routes `/api/*` et les pages utilisent ainsi la même origine. Firebase Authentication et Firestore restent les services d'identité et de données ; Cloudinary conserve les images. Aucune donnée utilisateur ne doit être écrite sur le disque du serveur Render.
+
+Le fichier `render.yaml` crée le service gratuit dans la région de Francfort, installe les dépendances avec `npm ci`, démarre `npm start` et vérifie `/api/health`. Render injecte le port ; le serveur écoute sur `0.0.0.0`.
+
+## Coût et limites
+
+- Render Web Service Free : 0 € par mois dans les quotas gratuits.
+- Le service s'endort après 15 minutes sans trafic ; son réveil peut prendre environ une minute.
+- Son disque est éphémère. Firestore et Cloudinary assurent la persistance des données et des images.
+- Le quota gratuit Render comprend 750 heures d'instance par espace et par mois ; le dépassement de certains quotas peut suspendre le service ou les nouveaux déploiements.
+- Firebase et Cloudinary ont leurs propres quotas et conditions, à contrôler dans leurs consoles. Aucun abonnement payant n'est requis par cette configuration.
+
+## Première publication
+
+1. Vérifier que la branche à publier est poussée vers le dépôt GitHub `babaduerme/projet-vestier`.
+2. Se connecter à Render et choisir **New → Blueprint**.
+3. Relier le dépôt GitHub, sélectionner la branche à publier et examiner `render.yaml`.
+4. Appliquer le Blueprint. Render construit le projet et affiche son URL publique `onrender.com`.
+5. Ouvrir `/api/health`, puis la page d'accueil. Un déploiement n'est considéré réussi qu'après ces vérifications.
+6. Dans Firebase Authentication, ajouter le domaine Render affiché à la liste des domaines autorisés.
+7. Vérifier dans Firebase que les règles Firestore sont publiées et limitent les données à leur propriétaire. Vérifier également les restrictions de la clé Web Firebase et les règles du preset Cloudinary.
+
+La création du service et l'association à GitHub nécessitent une session Render/GitHub autorisée. Ces étapes n'ont pas été réalisées par le dépôt seul.
+
+## Mises à jour
+
+Les déploiements automatiques sont activés dans `render.yaml`. Pousser un changement vers la branche reliée à Render déclenche une nouvelle construction. Vérifier ensuite les journaux du déploiement et `/api/health`.
+
+Pour déployer manuellement depuis le tableau de bord Render, utiliser **Manual Deploy → Deploy latest commit**.
+
+## Variables d'environnement
+
+Render fournit `PORT`. `HOST` est défini à `0.0.0.0` et `NODE_VERSION` à `24.22.1` dans `render.yaml`. `NODE_ENV` est fourni comme `production` par Render. Aucun secret serveur n'est requis par le code actuel.
+
+La configuration Firebase du navigateur et le nom/preset Cloudinary sont des valeurs accessibles publiquement par conception ; elles ne doivent pas être traitées comme des secrets. Restreindre la clé Firebase aux domaines utilisés et configurer le preset Cloudinary pour limiter les formats, tailles et transformations autorisés.
+
+## Contrôle et dépannage
+
+- **Le service ne démarre pas** : vérifier les journaux de construction et d'exécution ; le port doit provenir de `process.env.PORT`.
+- **Le déploiement échoue sur `npm ci`** : vérifier que `package-lock.json` est à jour par rapport à `package.json`.
+- **La page répond, mais l'API échoue** : ouvrir `/api/health` et consulter les journaux Render.
+- **Firebase refuse l'authentification** : ajouter le domaine `onrender.com` aux domaines autorisés Firebase Auth.
+- **Firestore refuse une écriture** : vérifier l'UID connecté et les règles déployées.
+- **Le premier accès est lent** : le service gratuit peut être en réveil après sa période d'inactivité.
+- **Les photos ne chargent pas** : contrôler le preset et les journaux de téléversement Cloudinary.
+
+## Données, sauvegarde et restauration
+
+Les données de garde-robe, tenues et voyages sont dans Firestore ; les photos sont dans Cloudinary. Le redéploiement de Render ne doit donc pas supprimer ces données. Le dépôt ne fournit pas de sauvegarde automatisée Firestore ni de procédure automatisée de restauration. Configurer les exports Firestore depuis Google Cloud si des données de production doivent être conservées, et tester toute restauration avant de la considérer opérationnelle.
+
+## Statut de publication
+
+La configuration Render est préparée, mais aucun service n'a été créé et aucune URL publique n'est confirmée tant que le Blueprint n'a pas été appliqué dans un compte Render relié à GitHub.

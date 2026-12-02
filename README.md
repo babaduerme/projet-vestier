@@ -3,7 +3,7 @@
 Application web de garde-robe personnelle : ajout de vêtements, classification
 automatique par photo, génération de tenues cohérentes et planning hebdomadaire.
 Le projet est réalisé en HTML/CSS/JavaScript vanilla avec Firebase pour
-l'authentification et la persistance, et un petit serveur Node pour l'API de
+l'authentification et la persistance, et un serveur Node pour l'API de
 validation métier.
 
 ## Fonctionnalités
@@ -165,6 +165,8 @@ firebase deploy --only firestore:rules
   se lance en local avec `npm start`.
 
 ## Documentation
+
+- [Déploiement sur Render](DEPLOIEMENT.md)
 
 - [Index des documents StyleAI](docs/README.md)
 - [Documentation technique complète](docs/technique/README.md)

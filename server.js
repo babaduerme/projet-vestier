@@ -24,7 +24,8 @@ import {
 
 const PUBLIC_DIR = resolve(fileURLToPath(new URL("./public/", import.meta.url)));
 const DEFAULT_PORT = Number(process.env.PORT) || 5000;
-const DEFAULT_HOST = process.env.HOST || "127.0.0.1";
+// Render and other container hosts require binding to all network interfaces.
+const DEFAULT_HOST = process.env.HOST || "0.0.0.0";
 const MAX_BODY_BYTES = 1_000_000;
 const ALLOWED_STYLES = new Set(["casual", "chic", "minimaliste", "rock", "streetwear"]);
 const ALLOWED_PATTERNS = new Set(["uni", "motif"]);
