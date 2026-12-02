@@ -37,4 +37,4 @@ Le visiteur découvre l'accueil et le lookbook. Les pages métier protègent leu
 
 ## Limites de portée
 
-Le dépôt n'identifie pas de compte de démonstration préconfiguré, de service de génération de texte/image IA, de fonctionnalité de partage entre utilisateurs ou de déploiement de production vérifié. Voir [problèmes et évolutions](15-problemes-connus-et-evolutions.md).
+Le dépôt n'identifie pas de compte de démonstration préconfiguré, de service de génération de texte/image IA ni de fonctionnalité de partage entre utilisateurs. [`DEPLOIEMENT.md`](../../DEPLOIEMENT.md) consigne une URL Render et un contrôle de santé réussi lors d'une vérification antérieure ; cet audit ne vérifie pas indépendamment l'état actuel du service. Voir [problèmes et évolutions](15-problemes-connus-et-evolutions.md).

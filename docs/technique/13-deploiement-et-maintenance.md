@@ -1,8 +1,8 @@
 # Déploiement et maintenance
 
-## Architecture préparée
+## Configuration et état du déploiement
 
-Le dépôt contient `render.yaml` pour publier le site statique et l'API Node dans un même service Render. La configuration choisit l'offre Free en région de Francfort, utilise `npm ci --omit=dev` et `npm start`, fixe Node 24.22.1 et déclare `/api/health` comme contrôle de santé. Le serveur écoute sur `0.0.0.0` et le port `PORT` fourni par Render. Les outils de développement ne sont pas installés dans l'instance publiée.
+Le dépôt contient `render.yaml` pour publier le site statique et l'API Node dans un même service Render. La configuration choisit l'offre Free en région de Francfort, utilise `npm ci --omit=dev` et `npm start`, fixe Node 24.22.1 et déclare `/api/health` comme contrôle de santé. Le serveur écoute sur `0.0.0.0` et le port `PORT` fourni par Render. Lighthouse CI est une dépendance de développement et n'est donc pas installé dans l'instance publiée. Le Blueprint active `autoDeploy`, mais cela ne confirme pas à lui seul que le dépôt est relié au service Render.
 
 Voir [`DEPLOIEMENT.md`](../../DEPLOIEMENT.md) pour la mise en service, les limites, la maintenance et les sauvegardes.
 
@@ -12,14 +12,16 @@ Firebase Hosting ne sert que les fichiers statiques déclarés dans `public/`; i
 
 ## Procédure locale
 
-1. Installer les dépendances avec `npm ci`.
+1. Installer les dépendances avec `npm ci` (ou `npm install` si le fichier de verrouillage doit être régénéré).
 2. Démarrer `npm start` et contrôler `/api/health`.
 3. Exécuter `npm test`.
-4. Relier le dépôt GitHub à Render et appliquer le Blueprint `render.yaml`.
+4. Relier le dépôt GitHub à Render et appliquer ou synchroniser le Blueprint `render.yaml`.
 5. Ajouter le domaine Render aux domaines autorisés de Firebase Authentication.
 6. Contrôler les règles Firestore, les restrictions de clé Firebase et les règles du preset Cloudinary.
 
 La configuration de Render ne déploie pas les règles Firestore. Utiliser `firebase deploy --only firestore:rules` séparément si elles ont été modifiées et après authentification Firebase CLI.
+
+Le guide racine [`DEPLOIEMENT.md`](../../DEPLOIEMENT.md) consigne une URL Render et un contrôle de santé réussi lors d'une vérification antérieure, ainsi qu'une intégration GitHub alors déconnectée. Cet état peut avoir changé ; vérifier le tableau de bord Render avant de s'appuyer sur le déploiement automatique ou de publier.
 
 ## Maintenance et dépannage
 

@@ -24,7 +24,7 @@ Le fichier `render.yaml` crée le service gratuit dans la région de Francfort, 
 6. Dans Firebase Authentication, ajouter le domaine Render affiché à la liste des domaines autorisés.
 7. Vérifier dans Firebase que les règles Firestore sont publiées et limitent les données à leur propriétaire. Vérifier également les restrictions de la clé Web Firebase et les règles du preset Cloudinary.
 
-Le service a été créé depuis la branche publique `codex/render-deployment`. Il est en ligne à l'adresse [https://styleai-nnw1.onrender.com](https://styleai-nnw1.onrender.com) ; `/api/health` a répondu `status: ok` après le déploiement. L'intégration GitHub n'est pas connectée à Render, donc les nouveaux commits ne déclenchent pas de déploiement automatique.
+Le dernier état consigné indique que le service a été créé depuis la branche publique `codex/render-deployment` et qu'il était en ligne à l'adresse [https://styleai-nnw1.onrender.com](https://styleai-nnw1.onrender.com), avec une réponse `status: ok` sur `/api/health`. L'intégration GitHub n'était pas connectée lors de cette vérification ; les nouveaux commits nécessitaient donc un déploiement manuel. Revalider ces informations dans Render avant une publication.
 
 ## Mises à jour
 
@@ -54,4 +54,4 @@ Les données de garde-robe, tenues et voyages sont dans Firestore ; les photos s
 
 ## Statut de publication
 
-La configuration Render est préparée, mais aucun service n'a été créé et aucune URL publique n'est confirmée tant que le Blueprint n'a pas été appliqué dans un compte Render relié à GitHub.
+Une URL et un contrôle de santé réussis sont consignés ci-dessus. La configuration versionnée active `autoDeploy`, mais le dernier état consigné indique que l'intégration GitHub n'était pas connectée. Le comportement effectif de déploiement dépend donc de l'état courant du service et du Blueprint dans Render ; le vérifier dans le tableau de bord.

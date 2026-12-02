@@ -18,7 +18,7 @@
 | Moyenne | La configuration Firebase client et l'identifiant de mesure sont dans le code | ce sont des identifiants publics, mais appliquer restrictions de domaine/API et vérifier les quotas ; ne pas les présenter comme secrets |
 | Moyenne | Le service worker met en cache des ressources ; risque de servir des assets obsolètes selon les stratégies | revoir versionnement/invalidation à chaque livraison |
 | Moyenne | Les données utilisateur et les images sont envoyées à des services externes | documenter consentement, rétention, localisation et suppression selon les paramètres réellement configurés |
-| À confirmer | Présence d'une politique CSP et configuration de protections Firebase/Cloudinary en production | aucun déploiement ni en-têtes Hosting complets ne permettent de confirmer cette posture |
+| À confirmer | Présence d'une politique CSP et configuration des protections Firebase/Cloudinary en production | `firebase.json` ne déclare pas de CSP ; les réglages fournisseur sont hors dépôt et l'état Render actuel n'a pas été vérifié indépendamment |
 
 ## Risques et limites
 
