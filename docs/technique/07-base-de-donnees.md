@@ -12,7 +12,7 @@ Firestore est la seule base identifiée. Aucun SQL, schéma relationnel, migrati
 | `users/{uid}/settings/weeklyStyles` | Styles planifiés | Une valeur autorisée pour chacun des sept jours |
 | `users/{uid}/trips/{tripId}` | Voyage | destination, dates, styles, ids sélectionnés/cochés, snapshot météo, plan snapshot, timestamps |
 
-Les types et contraintes sont définis exactement dans [firestore.rules](../firestore.rules). `docs/DATA_MODEL.md` complète les conventions documentées mais peut diverger du schéma actuel : la règle exécutée est la source de vérité.
+Les types et contraintes sont définis exactement dans [firestore.rules](../../firestore.rules). `docs/DATA_MODEL.md` conserve un point d’accès stable vers ce chapitre ; les contraintes réellement exécutées restent celles de `firestore.rules`.
 
 ## Schémas appliqués par les règles
 

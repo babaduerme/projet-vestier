@@ -12,8 +12,8 @@ public/                 pages et ressources servies
   js/trip/              planification du voyage
   js/wardrobe/          garde-robe, classification, couleurs, requêtes
 tests/                  tests node:test
-docs/                   spécifications, conformité et décisions existantes
-documentation/          référence technique ajoutée par cet audit
+docs/                   spécifications, conformité, conception
+  technique/            référence technique complète
 server.js               serveur HTTP Node natif
 firestore.rules         règles d'accès et de schéma Firestore
 firebase.json           configuration Hosting/Firestore
@@ -36,4 +36,4 @@ package.json            scripts et unique dépendance de développement
 
 `package.json` déclare le projet comme ES modules. Les scripts sont `start`, `dev`, `test`, trois commandes de tests ciblées et `lighthouse:mobile`; `@lhci/cli` est l'unique dépendance de développement déclarée. Firebase est importé depuis `gstatic` en version 10.14.1. Transformers.js est importé dynamiquement depuis jsDelivr. Aucun fichier `.env.example`, TypeScript, Dockerfile, configuration de lint ou migration n'a été trouvé dans l'inventaire.
 
-Les fichiers `docs/` restent des documents de spécification, passation et conception ; ils ne changent pas le comportement de l'application. Les contradictions de ces documents avec l'état du code doivent être résolues en faveur du code exécuté.
+Les documents de spécification, conformité et conception sont réunis dans `docs/`. La référence technique détaillée se trouve dans `docs/technique/`. Ces documents ne changent pas le comportement de l'application ; en cas de contradiction, l'état du code exécuté fait foi.

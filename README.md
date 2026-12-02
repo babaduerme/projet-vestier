@@ -115,7 +115,8 @@ Toutes les entrées sont validées côté serveur (types, longueurs, protocoles 
 ├── server.js               Serveur HTTP + API (Node natif)
 ├── tests/                  Tests node:test
 ├── firestore.rules         Règles de sécurité et validation Firestore
-├── docs/                   Spécification, modèle de données, conformité, revue
+├── docs/                   Spécification, conformité, conception et documentation
+│   └── technique/          Référence technique complète du projet
 ├── AGENTS.md               Contexte projet pour les agents
 ├── TESTS.md                Dix cas de vérification et résultats
 └── README.md
@@ -165,6 +166,9 @@ firebase deploy --only firestore:rules
 
 ## Documentation
 
+- [Index des documents StyleAI](docs/README.md)
+- [Documentation technique complète](docs/technique/README.md)
+- [Documentation technique en PDF](output/pdf/StyleAI-documentation-technique.pdf)
 - [Spécification](docs/SPECIFICATION.md)
 - [Modèle de données](docs/DATA_MODEL.md)
 - [Conformité au cahier des charges](docs/COMPLIANCE.md)

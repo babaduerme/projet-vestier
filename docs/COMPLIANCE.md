@@ -36,7 +36,7 @@ nécessitent l'environnement Firebase réel ou une pièce fournie par le binôme
 | --- | --- | --- |
 | Spécification finale, périmètre exclu, MVP | Conforme | `docs/SPECIFICATION.md` |
 | Photo de la spécification manuscrite | Non conforme | `docs/specification-manuscrite.jpg` manquante — information manquante. |
-| Modèle de données | Conforme | `docs/DATA_MODEL.md` |
+| Modèle de données | Conforme | `docs/DATA_MODEL.md` renvoie vers la référence détaillée `docs/technique/07-base-de-donnees.md`. |
 | Fichier de contexte projet | Conforme | `AGENTS.md` |
 | Dix cas de vérification et résultats | Conforme | `TESTS.md` |
 | Journal de prompts | Conforme | `docs/PROMPTS.md` |
