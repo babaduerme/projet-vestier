@@ -1,0 +1,20 @@
+sequenceDiagram
+  actor U as Utilisateur
+  participant P as Page StyleAI
+  participant F as Firebase
+  participant W as Open-Meteo
+  participant M as Moteur métier
+  participant S as Serveur Node
+  U->>P: saisie / action
+  P->>F: lecture des données utilisateur
+  F-->>P: documents Firestore
+  P->>W: géocodage ou prévision si nécessaire
+  W-->>P: météo disponible ou erreur
+  P->>M: garde-robe + options + météo
+  M-->>P: résultat validé ou échec explicite
+  opt validation serveur accessible
+    P->>S: JSON de vêtement ou tenue
+    S-->>P: normalisation / validation
+  end
+  P->>F: écriture snapshot validé
+  F-->>P: succès ou refus des règles

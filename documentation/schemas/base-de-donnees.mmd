@@ -1,0 +1,9 @@
+erDiagram
+  USER ||--o{ CLOTH : owns
+  USER ||--o{ WEEK : saves
+  USER ||--|| WEEKLY_STYLES : configures
+  USER ||--o{ TRIP : plans
+  WEEK ||--o{ OUTFIT_SNAPSHOT : embeds
+  OUTFIT_SNAPSHOT ||--o{ CLOTH_SNAPSHOT : embeds
+  TRIP ||--o{ DAY_PLAN : embeds
+  DAY_PLAN ||--o{ CLOTH_SNAPSHOT : embeds

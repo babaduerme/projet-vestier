@@ -1,0 +1,16 @@
+sequenceDiagram
+  actor U as Utilisateur
+  participant UI as Page garde-robe
+  participant CL as CLIP navigateur
+  participant CO as Cloudinary
+  participant API as API de validation
+  participant DB as Firestore
+  U->>UI: choisit ou capture une image
+  UI->>CL: suggère un type (si modèle chargé)
+  UI->>UI: extrait les couleurs et laisse corriger
+  UI->>CO: téléverse l'image
+  CO-->>UI: URL HTTPS
+  UI->>API: valide les métadonnées (si serveur accessible)
+  API-->>UI: vêtement normalisé ou indisponibilité
+  UI->>DB: crée ou modifie le vêtement
+  DB-->>UI: succès ou refus des règles

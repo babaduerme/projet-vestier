@@ -1,0 +1,15 @@
+flowchart LR
+  U[Utilisateur] --> B[Navigateur HTML CSS JS]
+  B --> N[Node server.js]
+  N -->|fichiers statiques| B
+  B -->|validation HTTP facultative| N
+  N --> OM[outfit-matcher.js]
+  B -->|Firebase SDK| FA[Firebase Auth]
+  B -->|Firebase SDK| FS[Cloud Firestore]
+  B -->|upload direct| CL[Cloudinary]
+  B -->|géocodage / météo| WX[Open-Meteo]
+  B -->|Transformers.js / modèle| CDN[jsDelivr]
+  B --> OG[outfit-generator.js]
+  B --> TP[trip-planner.js]
+  OG --> OM
+  TP --> OM
