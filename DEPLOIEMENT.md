@@ -18,17 +18,17 @@ Le fichier `render.yaml` crée le service gratuit dans la région de Francfort, 
 
 1. Vérifier que la branche à publier est poussée vers le dépôt GitHub `babaduerme/projet-vestier`.
 2. Se connecter à Render et choisir **New → Blueprint**.
-3. Relier le dépôt GitHub, sélectionner la branche à publier et examiner `render.yaml`.
+3. Sélectionner le dépôt public `babaduerme/projet-vestier`, la branche `codex/render-deployment` et examiner `render.yaml`.
 4. Appliquer le Blueprint. Render construit le projet et affiche son URL publique `onrender.com`.
 5. Ouvrir `/api/health`, puis la page d'accueil. Un déploiement n'est considéré réussi qu'après ces vérifications.
 6. Dans Firebase Authentication, ajouter le domaine Render affiché à la liste des domaines autorisés.
 7. Vérifier dans Firebase que les règles Firestore sont publiées et limitent les données à leur propriétaire. Vérifier également les restrictions de la clé Web Firebase et les règles du preset Cloudinary.
 
-La création du service et l'association à GitHub nécessitent une session Render/GitHub autorisée. Ces étapes n'ont pas été réalisées par le dépôt seul.
+Le service a été créé depuis la branche publique `codex/render-deployment`. Il est en ligne à l'adresse [https://styleai-nnw1.onrender.com](https://styleai-nnw1.onrender.com) ; `/api/health` a répondu `status: ok` après le déploiement. L'intégration GitHub n'est pas connectée à Render, donc les nouveaux commits ne déclenchent pas de déploiement automatique.
 
 ## Mises à jour
 
-Les déploiements automatiques sont activés dans `render.yaml`. Pousser un changement vers la branche reliée à Render déclenche une nouvelle construction. Vérifier ensuite les journaux du déploiement et `/api/health`.
+Pour publier un nouveau commit, pousser les changements sur `codex/render-deployment`, puis ouvrir le service Render et choisir **Manual Deploy → Deploy latest commit**. Vérifier ensuite les journaux du déploiement et `/api/health`. Si la configuration `render.yaml` change, ouvrir le Blueprint et lancer **Manual sync** avant le déploiement.
 
 Pour déployer manuellement depuis le tableau de bord Render, utiliser **Manual Deploy → Deploy latest commit**.
 
