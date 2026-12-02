@@ -4,6 +4,9 @@ Dix cas principaux, plus douze cas bonus. Les cas automatisés sont exécutés
 par `npm test`. Les cas navigateur sont marqués honnêtement « non exécuté »
 lorsqu'ils n'ont pas été joués dans cet environnement.
 
+Dernière exécution de la suite complète : 2 décembre 2026, 140 tests réussis,
+0 échec. Les résultats manuels ci-dessous restent distincts de cette suite.
+
 ## Synthèse
 
 | # | Cas | Type | Résultat |

@@ -15,7 +15,6 @@ import {
   normalizeGarmentSlot,
   validateOutfit,
   repairOrDiscardOutfit,
-  resolveFormalOutfit,
   explainMissingPieces,
   checkWardrobeCompleteness,
   isShirt,
@@ -41,7 +40,10 @@ import {
   setDoc,
   updateDoc,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { generateOutfits, sanitizeOutfitForStorage } from "../shared/outfit-generator.js";
+import {
+  generateDistinctOutfit,
+  sanitizeOutfitForStorage,
+} from "../shared/outfit-generator.js";
 import {
   CANONICAL_STYLES,
   getStyleLabel,
@@ -82,11 +84,13 @@ const outfitsGrid = document.getElementById("outfits-grid");
 const outfitsTitle = document.getElementById("outfits-title");
 const outfitsSavedIndicator = document.getElementById("outfits-saved-indicator");
 const saveWeekButton = document.getElementById("save-week-btn");
+const abandonWeekButton = document.getElementById("abandon-week-btn");
 const savedWeekPanel = document.getElementById("saved-week-panel");
 const savedWeekCount = document.getElementById("saved-week-count");
 const savedWeekList = document.getElementById("saved-week-list");
 let savedWeekSnapshot = null;
 let activeSavedWeekId = null;
+let activeSavedWeekSnapshot = null;
 let savedWeeks = [];
 const weeklyPlanner = document.getElementById("weekly-style-planner");
 const plannerStatus = document.getElementById("planner-status");
@@ -595,6 +599,7 @@ async function saveWeeklyOutfits(outfits, notify = false) {
     saveWeekButton.disabled = true;
     saveWeekButton.textContent = "Sauvegarde en cours…";
   }
+  if (abandonWeekButton) abandonWeekButton.disabled = true;
   try {
     const savedWeeksRef = collection(db, `users/${currentUser.uid}/outfits`);
     if (activeSavedWeekId) {
@@ -603,6 +608,11 @@ async function saveWeeklyOutfits(outfits, notify = false) {
       const savedWeekRef = await addDoc(savedWeeksRef, payload);
       activeSavedWeekId = savedWeekRef.id;
     }
+    activeSavedWeekSnapshot = {
+      ...(activeSavedWeekSnapshot || {}),
+      id: activeSavedWeekId,
+      outfits: payload.outfits,
+    };
     if (outfitsSavedIndicator) {
       outfitsSavedIndicator.textContent = "✓ Tenues sauvegardées";
     }
@@ -619,6 +629,7 @@ async function saveWeeklyOutfits(outfits, notify = false) {
       saveWeekButton.disabled = !currentUser || latestGeneratedOutfits.length === 0;
       saveWeekButton.textContent = "Sauvegarder ma semaine";
     }
+    if (abandonWeekButton) abandonWeekButton.disabled = false;
   }
 }
 
@@ -631,6 +642,37 @@ function markWeeklyOutfitsChanged(outfits) {
       : "Semaine non sauvegardée";
   }
 }
+
+abandonWeekButton?.addEventListener("click", () => {
+  generationVersion += 1;
+  activeGenerationController?.abort();
+  activeGenerationController = null;
+  progressContainer?.classList.add("hidden");
+  generateBtn.disabled = false;
+  generateBtn.removeAttribute("aria-busy");
+  updateGenerateButtonState();
+  retryGenerationBtn?.classList.add("hidden");
+
+  const savedWeek = activeSavedWeekSnapshot || savedWeeks.find((week) => week.id === activeSavedWeekId);
+  if (savedWeek) {
+    activeSavedWeekId = savedWeek.id === "local-cache" ? null : savedWeek.id;
+    activeSavedWeekSnapshot = savedWeek;
+    latestGeneratedOutfits = (savedWeek.outfits || []).map((outfit) => ({ ...outfit }));
+    renderWeeklyOutfits(latestGeneratedOutfits);
+    if (saveWeekButton) saveWeekButton.disabled = true;
+    if (outfitsSavedIndicator) outfitsSavedIndicator.textContent = "Tenues enregistrées";
+  } else {
+    activeSavedWeekId = null;
+    activeSavedWeekSnapshot = null;
+    latestGeneratedOutfits = [];
+    outfitsGrid?.replaceChildren();
+    outfitsContainer?.classList.add("hidden");
+    if (saveWeekButton) saveWeekButton.disabled = true;
+    if (outfitsSavedIndicator) outfitsSavedIndicator.textContent = "Propositions abandonnées";
+    if (plannerStatus) plannerStatus.textContent = "Les propositions temporaires ont été abandonnées.";
+  }
+  showToast("Propositions abandonnées.");
+});
 
 function renderSavedWeeks() {
   if (!savedWeekPanel || !savedWeekList) return;
@@ -663,6 +705,7 @@ savedWeekList?.addEventListener("click", async (event) => {
     const savedWeek = savedWeeks.find((week) => week.id === openButton.dataset.openWeek);
     if (!savedWeek) return;
     activeSavedWeekId = savedWeek.id === "local-cache" ? null : savedWeek.id;
+    activeSavedWeekSnapshot = savedWeek;
     latestGeneratedOutfits = savedWeek.outfits || [];
     outfitsContainer?.classList.remove("hidden");
     renderWeeklyOutfits(latestGeneratedOutfits);
@@ -687,7 +730,10 @@ savedWeekList?.addEventListener("click", async (event) => {
   });
   if (!confirmed) return;
   void deleteDoc(doc(db, `users/${currentUser.uid}/outfits`, savedWeek.id)).then(() => {
-    if (activeSavedWeekId === savedWeek.id) activeSavedWeekId = null;
+    if (activeSavedWeekId === savedWeek.id) {
+      activeSavedWeekId = null;
+      activeSavedWeekSnapshot = null;
+    }
   }).catch((error) => {
     console.warn("[StyleAI] Impossible de supprimer la semaine :", error);
     showToast("Impossible de supprimer cette semaine.", "error");
@@ -842,7 +888,8 @@ function makeSkippedDayOutfit(day) {
  * Génère une tenue pour un jour précis (utilisé pour les réessais jour par jour)
  * @param {string} dayKey
  */
-async function generateSingleDayOutfit(dayKey, { silent = false } = {}) {
+async function generateSingleDayOutfit(dayKey, { silent = false, generationToken = null } = {}) {
+  const activeToken = generationToken ?? generationVersion;
   const dayIndex = WEEK_DAYS.findIndex((d) => d.key === dayKey);
   if (dayIndex === -1) return;
   const day = WEEK_DAYS[dayIndex];
@@ -855,49 +902,31 @@ async function generateSingleDayOutfit(dayKey, { silent = false } = {}) {
 
   showToast(`Génération pour ${day.label}...`);
   await ensureWeatherAvailable();
+  if (activeToken !== generationVersion) return;
   const weather = getWeatherForDay(day.key, dayIndex);
   let newOutfit = null;
   let serverRejection = null;
   let resolverMissingSlot = null;
 
   try {
-    const isFormalVariant = styleName === "chic" || styleName === "minimaliste";
-    if (isFormalVariant) {
-      const chicRes = resolveFormalOutfit(userClothes, { weather, style: styleName });
-      if (chicRes.success) {
-        newOutfit = {
-          id: `outfit-${dayIndex + 1}`,
-          dayKey: day.key,
-          name: day.label,
-          style: styleName,
-          styleBadge: getStyleLabel(styleName),
-          pieces: chicRes.pieces,
-          description: chicRes.justification,
-          weather,
-          weatherSummary: weather
-            ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
-            : "Météo non prise en compte",
-        };
-      } else {
-        serverRejection = chicRes.message;
-        resolverMissingSlot = chicRes.missingSlot;
-      }
-    }
-
-    if (!newOutfit) {
-      const candidates = generateOutfits(userClothes, styleName, 1, dayIndex, weather);
-      if (candidates && candidates.length > 0) {
-        newOutfit = candidates[0];
-        newOutfit.dayKey = day.key;
-        newOutfit.name = day.label;
-        newOutfit.weatherSummary = weather
-          ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
-          : "Météo non prise en compte";
-      }
+    const otherDays = latestGeneratedOutfits.filter((outfit) => outfit.dayKey !== day.key && !outfit.isError && !outfit.isSkipped);
+    newOutfit = generateDistinctOutfit(userClothes, styleName, otherDays, weather);
+    if (newOutfit) {
+      newOutfit.id = `outfit-${dayIndex + 1}`;
+      newOutfit.dayKey = day.key;
+      newOutfit.name = day.label;
+      newOutfit.weather = weather;
+      newOutfit.styleBadge = getStyleLabel(styleName);
+      newOutfit.weatherSummary = weather
+        ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
+        : "Météo non prise en compte";
+    } else if (otherDays.some((outfit) => normalizeRequestedStyle(outfit.style || outfit.styleBadge) === styleName)) {
+      serverRejection = "Le dressing ne permet pas une autre combinaison distincte pour ce style.";
     }
 
     if (newOutfit) {
       const serverValidation = await validateOutfitOnServer(newOutfit);
+      if (activeToken !== generationVersion) return;
       if (serverValidation && !serverValidation.isValid) {
         serverRejection = serverValidation.errors?.[0] || "tenue refusée par le serveur";
         newOutfit = null;
@@ -939,7 +968,8 @@ async function generateSingleDayOutfit(dayKey, { silent = false } = {}) {
     }
 
     renderWeeklyOutfits(updated);
-    markWeeklyOutfitsChanged(updated);
+    if (activeSavedWeekId) void saveWeeklyOutfits(updated);
+    else markWeeklyOutfitsChanged(updated);
     if (!silent) showToast(`Tenue de ${day.label} mise à jour !`);
   } catch (error) {
     console.error(`Erreur réessai ${day.label} :`, error);
@@ -949,12 +979,14 @@ async function generateSingleDayOutfit(dayKey, { silent = false } = {}) {
 
 async function generateDayWithAlternativeStyle(dayKey, styleKey) {
   if (!ALTERNATIVE_STYLES.includes(styleKey)) return;
+  const generationToken = generationVersion;
   weeklyStyles[dayKey] = styleKey;
   updateDayCardStyleUI(dayKey, styleKey);
   updateTodayStyle();
   updateGenerateButtonState();
   await saveWeeklyStyles();
-  await generateSingleDayOutfit(dayKey);
+  if (generationToken !== generationVersion) return;
+  await generateSingleDayOutfit(dayKey, { generationToken });
 }
 
 function getOutfitPieceLabel(piece) {
@@ -1015,14 +1047,11 @@ async function generateWeeklyOutfitsReliable() {
 
   await ensureWeatherAvailable();
 
-  let previousDayPieces = [];
-
   try {
     for (let dayIndex = 0; dayIndex < WEEK_DAYS.length; dayIndex += 1) {
       const day = WEEK_DAYS[dayIndex];
       const styleName = normalizeRequestedStyle(weeklyStyles[day.key]);
       const weather = getWeatherForDay(day.key, dayIndex);
-      const avoidIds = new Set(previousDayPieces.map((p) => p.id));
 
       if (!styleName) {
         weeklyOutfits.push(makeSkippedDayOutfit(day));
@@ -1041,41 +1070,18 @@ async function generateWeeklyOutfitsReliable() {
 
         let outfit = null;
         let specificFailureReason = null;
-        let resolverMissingSlot = null;
-        const isFormalVariant = styleName === "chic" || styleName === "minimaliste";
-
-        if (isFormalVariant) {
-          const chicRes = resolveFormalOutfit(userClothes, { weather, avoidIds, style: styleName });
-          if (chicRes.success) {
-            outfit = {
-              id: `outfit-${dayIndex + 1}`,
-              dayKey: day.key,
-              name: day.label,
-              style: styleName,
-              styleBadge: getStyleLabel(styleName),
-              pieces: chicRes.pieces,
-              description: chicRes.justification,
-              weather,
-              weatherSummary: weather
-                ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
-                : "Météo non prise en compte",
-            };
-          } else {
-            specificFailureReason = chicRes.message;
-            resolverMissingSlot = chicRes.missingSlot;
-          }
-        }
-
-        if (!outfit) {
-          const candidates = generateOutfits(userClothes, styleName, 1, dayIndex, weather, avoidIds);
-          if (candidates && candidates.length > 0) {
-            outfit = candidates[0];
-            outfit.dayKey = day.key;
-            outfit.name = day.label;
-            outfit.weatherSummary = weather
-              ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
-              : "Météo non prise en compte";
-          }
+        outfit = generateDistinctOutfit(userClothes, styleName, weeklyOutfits, weather);
+        if (outfit) {
+          outfit.id = `outfit-${dayIndex + 1}`;
+          outfit.dayKey = day.key;
+          outfit.name = day.label;
+          outfit.weather = weather;
+          outfit.styleBadge = getStyleLabel(styleName);
+          outfit.weatherSummary = weather
+            ? `Météo : ${weather.label} · ${weather.min}–${weather.max} °C · pluie ${weather.rain}%`
+            : "Météo non prise en compte";
+        } else if (weeklyOutfits.some((previous) => !previous.isError && normalizeRequestedStyle(previous.style || previous.styleBadge) === styleName)) {
+          specificFailureReason = "Le dressing ne permet pas une autre combinaison distincte pour ce style.";
         }
 
         if (outfit) {
@@ -1091,11 +1097,9 @@ async function generateWeeklyOutfitsReliable() {
           outfit.pieces = outfit.pieces || [];
           outfit.missingSlots = [];
           outfit.manque = null;
-          previousDayPieces = outfit.pieces;
           weeklyOutfits.push(outfit);
         } else {
           hasErrors = true;
-          previousDayPieces = [];
           const partial = buildPartialOutfit(userClothes, styleName, weather);
           const failedOutfit = {
             id: `missing-${day.key}`,
@@ -1144,8 +1148,9 @@ async function generateWeeklyOutfitsReliable() {
     const failedDayKeys = weeklyOutfits.filter((outfit) => outfit.isError).map((outfit) => outfit.dayKey);
     if (failedDayKeys.length > 0) {
       for (const dayKey of failedDayKeys) {
+        if (currentGeneration !== generationVersion || controller.signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, 250));
-        await generateSingleDayOutfit(dayKey, { silent: true });
+        await generateSingleDayOutfit(dayKey, { silent: true, generationToken: currentGeneration });
       }
       hasErrors = latestGeneratedOutfits.some((outfit) => outfit.isError);
     }
@@ -1179,6 +1184,7 @@ async function generateWeeklyOutfitsReliable() {
 
 generateBtn?.addEventListener("click", () => {
   activeSavedWeekId = null;
+  activeSavedWeekSnapshot = null;
   latestGeneratedOutfits = [];
   if (saveWeekButton) saveWeekButton.disabled = true;
   if (outfitsSavedIndicator) outfitsSavedIndicator.textContent = "";
@@ -1187,6 +1193,7 @@ generateBtn?.addEventListener("click", () => {
 
 retryGenerationBtn?.addEventListener("click", () => {
   activeSavedWeekId = null;
+  activeSavedWeekSnapshot = null;
   generateWeeklyOutfitsReliable();
 });
 
@@ -1266,73 +1273,87 @@ function ensureDisplayableOutfit(outfit) {
   };
 }
 
-function renderOutfits(outfits, styleName, title = null) {
+function findAlternativeOutfitForCard(outfit, index) {
+  const earlierOutfits = latestGeneratedOutfits.filter((candidate, candidateIndex) =>
+    candidateIndex !== index && !candidate?.isError && !candidate?.isSkipped,
+  );
+  const replacement = generateDistinctOutfit(
+    userClothes,
+    normalizeRequestedStyle(outfit.style || outfit.styleBadge),
+    [...earlierOutfits, outfit],
+    outfit.weather || null,
+  );
+  if (!replacement) return null;
+  replacement.dayKey = outfit.dayKey;
+  replacement.name = outfit.name;
+  replacement.id = outfit.id;
+  return ensureDisplayableOutfit(replacement);
+}
+
+function updateSingleOutfitCard(index) {
   if (!outfitsGrid) return;
-  const displayOutfits = outfits.map(ensureDisplayableOutfit);
-  const validCount = displayOutfits.filter(
-    (o) => !o.isSkipped && !o.isError && o.pieces?.length,
-  ).length;
-  outfitsGrid.classList.toggle("single-outfit", displayOutfits.length === 1);
-  if (outfitsTitle) {
-    outfitsTitle.textContent =
-      title || (validCount > 0 ? `Ta semaine (${validCount} tenues composées)` : "Tes tenues");
-  }
-  outfitsGrid.replaceChildren();
+  const outfit = latestGeneratedOutfits[index];
+  if (!outfit) return;
+  const existingCard = outfitsGrid.querySelector(`.outfit-card[data-outfit-index="${index}"]`);
+  if (!existingCard) return;
+  existingCard.replaceWith(createOutfitCardElement(outfit, index));
+}
 
-  displayOutfits.forEach((outfit, index) => {
-    const isMissing = !outfit.pieces || outfit.pieces.length === 0;
-    const isSkipped = Boolean(outfit.isSkipped);
-    const isError = Boolean(outfit.isError);
+function createOutfitCardElement(outfit, index) {
+  const isMissing = !outfit.pieces || outfit.pieces.length === 0;
+  const isSkipped = Boolean(outfit.isSkipped);
+  const isError = Boolean(outfit.isError);
 
-    const card = document.createElement("div");
-    card.className = `outfit-card${isMissing ? " is-missing" : ""}${isSkipped ? " is-skipped" : ""}${isError ? " is-error" : ""}`;
+  const card = document.createElement("div");
+  card.className = `outfit-card${isMissing ? " is-missing" : ""}${isSkipped ? " is-skipped" : ""}${isError ? " is-error" : ""}`;
+  card.dataset.outfitIndex = String(index);
 
-    const header = document.createElement("div");
-    header.className = "outfit-header";
+  const header = document.createElement("div");
+  header.className = "outfit-header";
 
-    const num = document.createElement("div");
-    num.className = "outfit-number";
-    num.textContent = outfit.name;
+  const num = document.createElement("div");
+  num.className = "outfit-number";
+  num.textContent = outfit.name;
 
-    const badge = document.createElement("div");
-    badge.className = "style-badge";
-    badge.textContent = outfit.styleBadge || "Style";
+  const badge = document.createElement("div");
+  badge.className = "style-badge";
+  badge.textContent = outfit.styleBadge || "Style";
 
-    header.appendChild(num);
-    header.appendChild(badge);
-    card.appendChild(header);
+  header.appendChild(num);
+  header.appendChild(badge);
+  card.appendChild(header);
 
-    const piecesContainer = document.createElement("div");
-    piecesContainer.className = "outfit-pieces";
+  const piecesContainer = document.createElement("div");
+  piecesContainer.className = "outfit-pieces";
 
-    if (!isMissing) {
-      const layerOrder = [
-        [SLOTS.BASE, "Première couche"],
-        [SLOTS.COUCHE, "Seconde couche"],
-        [SLOTS.VESTE, "Troisième couche · manteau / veste"],
-        [SLOTS.BAS, "Bas"],
-        [SLOTS.ROBE, "Robes"],
-        [SLOTS.CHAUSSURES, "Chaussures"],
-        [SLOTS.ACCESSOIRE, "Accessoires"],
-      ];
-      const piecesBySlot = new Map();
-      outfit.pieces.forEach((piece) => {
-        const slot = normalizeGarmentSlot(piece);
-        if (!piecesBySlot.has(slot)) piecesBySlot.set(slot, []);
-        piecesBySlot.get(slot).push(piece);
-      });
+  if (!isMissing) {
+    const layerOrder = [
+      [SLOTS.BASE, "Première couche"],
+      [SLOTS.COUCHE, "Seconde couche"],
+      [SLOTS.VESTE, "Troisième couche · manteau / veste"],
+      [SLOTS.BAS, "Bas"],
+      [SLOTS.ROBE, "Robes"],
+      [SLOTS.CHAUSSURES, "Chaussures"],
+      [SLOTS.ACCESSOIRE, "Accessoires"],
+    ];
+    const piecesBySlot = new Map();
+    outfit.pieces.forEach((piece) => {
+      const slot = normalizeGarmentSlot(piece);
+      if (!piecesBySlot.has(slot)) piecesBySlot.set(slot, []);
+      piecesBySlot.get(slot).push(piece);
+    });
 
-      layerOrder.forEach(([slot, label]) => {
-        const slotPieces = piecesBySlot.get(slot);
-        if (!slotPieces?.length) return;
-        const layerSection = document.createElement("section");
-        layerSection.className = "outfit-layer-section";
-        const layerHeading = document.createElement("h4");
-        layerHeading.className = "outfit-layer-heading";
-        layerHeading.textContent = label;
-        const layerPieces = document.createElement("div");
-        layerPieces.className = "outfit-layer-pieces";
-        slotPieces.forEach((piece) => {
+    layerOrder.forEach(([slot, label]) => {
+      const slotPieces = piecesBySlot.get(slot);
+      if (!slotPieces?.length) return;
+      const layerSection = document.createElement("section");
+      layerSection.className = "outfit-layer-section";
+      const layerHeading = document.createElement("h4");
+      layerHeading.className = "outfit-layer-heading";
+      layerHeading.textContent = label;
+      const layerPieces = document.createElement("div");
+      layerPieces.className = "outfit-layer-pieces";
+      slotPieces.forEach((piece) => {
         const pieceDiv = document.createElement("div");
         pieceDiv.className = "outfit-piece";
 
@@ -1363,179 +1384,156 @@ function renderOutfits(outfits, styleName, title = null) {
         pieceDiv.append(thumbnail, pieceInfo);
         layerPieces.appendChild(pieceDiv);
       });
-        layerSection.append(layerHeading, layerPieces);
-        piecesContainer.appendChild(layerSection);
-      });
-      card.appendChild(piecesContainer);
+      layerSection.append(layerHeading, layerPieces);
+      piecesContainer.appendChild(layerSection);
+    });
+    card.appendChild(piecesContainer);
 
-      if (outfit.description) {
-        const desc = document.createElement("div");
-        desc.className = "outfit-description";
-        desc.textContent = outfit.description;
-        card.appendChild(desc);
-      }
-
-      if (outfit.weatherSummary) {
-        const weatherInfo = document.createElement("div");
-        weatherInfo.className = "outfit-weather";
-        weatherInfo.textContent = outfit.weatherSummary;
-        card.appendChild(weatherInfo);
-      }
-
-      // Bouton Modifier
-      const editButton = document.createElement("button");
-      editButton.type = "button";
-      editButton.className = "edit-outfit-btn";
-      editButton.textContent = "Modifier cette tenue";
-      editButton.title = `Générer une alternative pour ${outfit.name}`;
-      editButton.addEventListener("click", () => {
-        const currentSignature = outfit.pieces
-          .map((piece) => piece.id)
-          .sort()
-          .join("|");
-        const seenSignatures = new Set(outfit._editHistory || []);
-        seenSignatures.add(currentSignature);
-        const currentPieceIds = new Set(outfit.pieces.map((piece) => piece.id));
-
-        const targetStyleKey = normalizeRequestedStyle(outfit.style) || "casual";
-        let replacement = null;
-        for (let offset = 0; offset < 12 && !replacement; offset += 1) {
-          const alternatives = generateOutfits(
-            userClothes,
-            targetStyleKey,
-            6,
-            offset * 7 + 1,
-            outfit.weather || null,
-            currentPieceIds,
-          );
-          replacement = alternatives.find((candidate) => {
-            if (targetStyleKey === "chic") {
-              const hasDressShoes = candidate.pieces.some(
-                (piece) =>
-                  piece.type === GARMENT_TYPES.CHAUSSURES_VILLE ||
-                  piece.type === GARMENT_TYPES.BOTTES,
-              );
-              if (!hasDressShoes) return false;
-            }
-            const signature = candidate.pieces
-              .map((piece) => piece.id)
-              .sort()
-              .join("|");
-            return !seenSignatures.has(signature);
-          });
-        }
-        if (!replacement) {
-          showToast("Aucune autre combinaison trouvée avec ces pièces.");
-          return;
-        }
-
-        replacement.style = targetStyleKey;
-        replacement.styleBadge = getStyleLabel(targetStyleKey);
-        replacement.name = outfit.name;
-        replacement.dayKey = outfit.dayKey;
-        replacement.weather = outfit.weather;
-        replacement.weatherSummary = outfit.weatherSummary;
-        replacement._editHistory = [
-          ...seenSignatures,
-          replacement.pieces
-            .map((piece) => piece.id)
-            .sort()
-            .join("|"),
-        ];
-        const updatedOutfits = [...outfits];
-        updatedOutfits[index] = replacement;
-        markWeeklyOutfitsChanged(updatedOutfits);
-        renderOutfits(updatedOutfits, styleName, outfitsTitle?.textContent);
-        showToast(`Nouvelle tenue générée pour ${outfit.name} !`);
-      });
-      card.appendChild(editButton);
-    } else {
-      if (isSkipped) {
-        const skippedMsg = document.createElement("div");
-        skippedMsg.className = "outfit-skipped-message";
-        skippedMsg.innerHTML = `
-          <p>Aucun style n'a été choisi pour cette journée.</p>
-          <small>Choisis un style dans le planning ci-dessus pour composer cette tenue.</small>
-        `;
-        piecesContainer.appendChild(skippedMsg);
-      } else {
-        (outfit.missingSlots || ["Haut", "Bas", "Chaussures"]).forEach((slot) => {
-          const placeholder = document.createElement("div");
-          placeholder.className = "outfit-piece outfit-piece-placeholder";
-          const placeholderThumb = document.createElement("div");
-          placeholderThumb.className = "piece-thumb missing-piece-thumb";
-          placeholderThumb.textContent = "+";
-          placeholderThumb.setAttribute("aria-hidden", "true");
-          const placeholderInfo = document.createElement("div");
-          placeholderInfo.className = "piece-info";
-          const placeholderName = document.createElement("h4");
-          placeholderName.className = "piece-name";
-          placeholderName.textContent = "Vêtement manquant";
-          const placeholderCategory = document.createElement("p");
-          placeholderCategory.className = "piece-category";
-          placeholderCategory.textContent = slot;
-          placeholderInfo.append(placeholderName, placeholderCategory);
-          placeholder.append(placeholderThumb, placeholderInfo);
-          piecesContainer.appendChild(placeholder);
-        });
-      }
-      card.appendChild(piecesContainer);
-
-      if (outfit.manque) {
-        const missingInfo = document.createElement("div");
-        missingInfo.className = "outfit-missing";
-        missingInfo.textContent = `Il manque : ${outfit.manque}.`;
-        card.appendChild(missingInfo);
-      } else if (outfit.description && !isSkipped) {
-        const desc = document.createElement("div");
-        desc.className = "outfit-description";
-        desc.textContent = outfit.description;
-        card.appendChild(desc);
-      }
-
-      if (outfit.weatherSummary) {
-        const weatherInfo = document.createElement("div");
-        weatherInfo.className = "outfit-weather";
-        weatherInfo.textContent = outfit.weatherSummary;
-        card.appendChild(weatherInfo);
-      }
-
-      if (isError && outfit.dayKey) {
-        const alternativeStyles = ALTERNATIVE_STYLES.filter((styleKey) => styleKey !== outfit.style);
-        if (alternativeStyles.length > 0) {
-          const alternativeBanner = document.createElement("section");
-          alternativeBanner.className = "outfit-alternative-banner";
-          alternativeBanner.setAttribute("aria-label", "Styles alternatifs disponibles");
-          const alternativeMessage = document.createElement("p");
-          alternativeMessage.textContent = "Il manque des vêtements compatibles avec ce style. Essaie plutôt :";
-          const alternativeActions = document.createElement("div");
-          alternativeActions.className = "outfit-alternative-actions";
-          for (const styleKey of alternativeStyles) {
-            const alternativeButton = document.createElement("button");
-            alternativeButton.type = "button";
-            alternativeButton.className = "outfit-alternative-btn";
-            alternativeButton.textContent = getStyleLabel(styleKey);
-            alternativeButton.addEventListener("click", () => {
-              void generateDayWithAlternativeStyle(outfit.dayKey, styleKey);
-            });
-            alternativeActions.appendChild(alternativeButton);
-          }
-          alternativeBanner.append(alternativeMessage, alternativeActions);
-          card.appendChild(alternativeBanner);
-        }
-
-        const retryCardBtn = document.createElement("button");
-        retryCardBtn.type = "button";
-        retryCardBtn.className = "btn btn-secondary retry-card-btn";
-        retryCardBtn.textContent = "Réessayer cette journée";
-        retryCardBtn.addEventListener("click", () => {
-          void generateSingleDayOutfit(outfit.dayKey);
-        });
-        card.appendChild(retryCardBtn);
-      }
+    if (outfit.description) {
+      const desc = document.createElement("div");
+      desc.className = "outfit-description";
+      desc.textContent = outfit.description;
+      card.appendChild(desc);
     }
 
-    outfitsGrid.appendChild(card);
+    if (outfit.weatherSummary) {
+      const weatherInfo = document.createElement("div");
+      weatherInfo.className = "outfit-weather";
+      weatherInfo.textContent = outfit.weatherSummary;
+      card.appendChild(weatherInfo);
+    }
+
+    // Bouton Modifier : met à jour uniquement la carte ciblée sans recharger
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "edit-outfit-btn";
+    editButton.textContent = "Modifier cette tenue";
+    editButton.title = `Générer une alternative pour ${outfit.name}`;
+    editButton.addEventListener("click", () => {
+      const current = latestGeneratedOutfits[index] || outfit;
+      const replacement = findAlternativeOutfitForCard(current, index);
+      if (!replacement || replacement.isError) {
+        const completeness = checkWardrobeCompleteness(userClothes, current.style || "casual");
+        const reason = completeness.message?.replace(/^information manquante\s*:\s*/i, "");
+        showToast(completeness.canCompose
+          ? "Aucune nouvelle combinaison valide n'est disponible pour cette journée."
+          : `Impossible de composer cette tenue : ${reason || "vérifie les pièces requises dans ton dressing"}.`);
+        return;
+      }
+
+      const updatedOutfits = [...latestGeneratedOutfits];
+      updatedOutfits[index] = replacement;
+      if (activeSavedWeekId) void saveWeeklyOutfits(updatedOutfits);
+      else markWeeklyOutfitsChanged(updatedOutfits);
+      updateSingleOutfitCard(index);
+      showToast(`Nouvelle tenue générée pour ${outfit.name} !`);
+    });
+    card.appendChild(editButton);
+  } else {
+    if (isSkipped) {
+      const skippedMsg = document.createElement("div");
+      skippedMsg.className = "outfit-skipped-message";
+      skippedMsg.innerHTML = `
+        <p>Aucun style n'a été choisi pour cette journée.</p>
+        <small>Choisis un style dans le planning ci-dessus pour composer cette tenue.</small>
+      `;
+      piecesContainer.appendChild(skippedMsg);
+    } else {
+      (outfit.missingSlots || ["Haut", "Bas", "Chaussures"]).forEach((slot) => {
+        const placeholder = document.createElement("div");
+        placeholder.className = "outfit-piece outfit-piece-placeholder";
+        const placeholderThumb = document.createElement("div");
+        placeholderThumb.className = "piece-thumb missing-piece-thumb";
+        placeholderThumb.textContent = "+";
+        placeholderThumb.setAttribute("aria-hidden", "true");
+        const placeholderInfo = document.createElement("div");
+        placeholderInfo.className = "piece-info";
+        const placeholderName = document.createElement("h4");
+        placeholderName.className = "piece-name";
+        placeholderName.textContent = "Vêtement manquant";
+        const placeholderCategory = document.createElement("p");
+        placeholderCategory.className = "piece-category";
+        placeholderCategory.textContent = slot;
+        placeholderInfo.append(placeholderName, placeholderCategory);
+        placeholder.append(placeholderThumb, placeholderInfo);
+        piecesContainer.appendChild(placeholder);
+      });
+    }
+    card.appendChild(piecesContainer);
+
+    if (outfit.manque) {
+      const missingInfo = document.createElement("div");
+      missingInfo.className = "outfit-missing";
+      missingInfo.textContent = `Il manque : ${outfit.manque}.`;
+      card.appendChild(missingInfo);
+    } else if (outfit.description && !isSkipped) {
+      const desc = document.createElement("div");
+      desc.className = "outfit-description";
+      desc.textContent = outfit.description;
+      card.appendChild(desc);
+    }
+
+    if (outfit.weatherSummary) {
+      const weatherInfo = document.createElement("div");
+      weatherInfo.className = "outfit-weather";
+      weatherInfo.textContent = outfit.weatherSummary;
+      card.appendChild(weatherInfo);
+    }
+
+    if (isError && outfit.dayKey) {
+      const alternativeStyles = ALTERNATIVE_STYLES.filter((styleKey) => styleKey !== outfit.style);
+      if (alternativeStyles.length > 0) {
+        const alternativeBanner = document.createElement("section");
+        alternativeBanner.className = "outfit-alternative-banner";
+        alternativeBanner.setAttribute("aria-label", "Styles alternatifs disponibles");
+        const alternativeMessage = document.createElement("p");
+        alternativeMessage.textContent = "Il manque des vêtements compatibles avec ce style. Essaie plutôt :";
+        const alternativeActions = document.createElement("div");
+        alternativeActions.className = "outfit-alternative-actions";
+        for (const styleKey of alternativeStyles) {
+          const alternativeButton = document.createElement("button");
+          alternativeButton.type = "button";
+          alternativeButton.className = "outfit-alternative-btn";
+          alternativeButton.textContent = getStyleLabel(styleKey);
+          alternativeButton.addEventListener("click", () => {
+            void generateDayWithAlternativeStyle(outfit.dayKey, styleKey);
+          });
+          alternativeActions.appendChild(alternativeButton);
+        }
+        alternativeBanner.append(alternativeMessage, alternativeActions);
+        card.appendChild(alternativeBanner);
+      }
+
+      const retryCardBtn = document.createElement("button");
+      retryCardBtn.type = "button";
+      retryCardBtn.className = "btn btn-secondary retry-card-btn";
+      retryCardBtn.textContent = "Réessayer cette journée";
+      retryCardBtn.addEventListener("click", () => {
+        void generateSingleDayOutfit(outfit.dayKey);
+      });
+      card.appendChild(retryCardBtn);
+    }
+  }
+
+  return card;
+}
+
+function renderOutfits(outfits, styleName, title = null) {
+  if (!outfitsGrid) return;
+  const displayOutfits = outfits.map(ensureDisplayableOutfit);
+  latestGeneratedOutfits = displayOutfits;
+  const validCount = displayOutfits.filter(
+    (o) => !o.isSkipped && !o.isError && o.pieces?.length,
+  ).length;
+  outfitsGrid.classList.toggle("single-outfit", displayOutfits.length === 1);
+  if (outfitsTitle) {
+    outfitsTitle.textContent =
+      title || (validCount > 0 ? `Ta semaine (${validCount} tenues composées)` : "Tes tenues");
+  }
+  outfitsGrid.replaceChildren();
+
+  displayOutfits.forEach((outfit, index) => {
+    outfitsGrid.appendChild(createOutfitCardElement(outfit, index));
   });
 }
 

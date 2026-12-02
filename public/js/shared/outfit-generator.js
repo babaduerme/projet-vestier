@@ -7,12 +7,16 @@ import {
   SLOTS,
   STREETWEAR_BASE_TYPES,
   buildOutfit,
+  getEffectiveTemperature,
+  getRainProbability,
   isFormalNeckwear,
   isShirt,
   migrateGarment,
   normalizeGarmentSlot,
   repairOrDiscardOutfit,
+  resolveFormalOutfit,
   scoreStyle,
+  shoeColorMatchesOutfit,
   validateOutfit,
 } from "./outfit-matcher.js";
 import { canonicalStyleKey as canonicalStyleKeyFromRules } from "./styles/style-rules.js";
@@ -176,12 +180,31 @@ function scoreOutfitForStyle(outfit, styleName) {
   return avg + rockBonus + streetwearBonus;
 }
 
+function requiresOuterwear(weather) {
+  if (!weather) return false;
+  const min = weather.min ?? weather.temperature_min;
+  const max = weather.max ?? weather.temperature_max;
+  const effective = getEffectiveTemperature(weather);
+  return (
+    (typeof min === "number" && min < 16) ||
+    (typeof max === "number" && max < 16) ||
+    (effective !== null && effective < 16) ||
+    getRainProbability(weather) >= 40
+  );
+}
+
 function isWarmWeather(weather) {
   return Number(weather?.max ?? weather?.temperature_max ?? 20) > 24;
 }
 
-function outfitRespectsWeather(pieces, weather) {
+function outfitRespectsWeather(pieces, weather, wardrobe = []) {
   if (!weather) return true;
+  const outerwearAvailable = wardrobe.some(
+    (piece) => normalizeGarmentSlot(migrateGarment(piece) || piece) === SLOTS.VESTE,
+  );
+  const outerwearSelected = pieces.some((piece) => normalizeGarmentSlot(piece) === SLOTS.VESTE);
+  if (requiresOuterwear(weather) && outerwearAvailable && !outerwearSelected) return false;
+
   const rain = Number(weather.rain ?? weather.probabilite_pluie ?? 0);
   const precipitation = normalizeLabel(weather.precipitations || weather.type);
   const wet = rain > 50 || /bruine|pluie|neige|storm|orage/.test(precipitation);
@@ -368,7 +391,7 @@ function generateOutfits(
     );
     if (chaussures) pieces.push(chaussures);
 
-    if (weather && !isWarmWeather(weather) && availableManteaux.length) {
+    if (weather && requiresOuterwear(weather) && availableManteaux.length) {
       const manteau = pickCandidate(availableManteaux, [], index);
       if (manteau) pieces.push(manteau);
     }
@@ -426,8 +449,14 @@ function generateOutfits(
     }
 
     if (finalPieces.length < 2) continue;
-    if (!outfitRespectsWeather(finalPieces, weather)) continue;
+    if (!outfitRespectsWeather(finalPieces, weather, clothes)) continue;
     if (!outfitRespectsColors(finalPieces, styleKey)) continue;
+    if (styleKey === "chic") {
+      const shoes = finalPieces.find((piece) => normalizeGarmentSlot(piece) === SLOTS.CHAUSSURES);
+      if (!shoes || !shoeColorMatchesOutfit(shoes, finalPieces.filter((piece) => piece !== shoes))) {
+        continue;
+      }
+    }
 
     const signature = finalPieces
       .map((piece) => piece.id)
@@ -449,6 +478,47 @@ function generateOutfits(
 
   outfits.sort((a, b) => scoreOutfitForStyle(b, styleKey) - scoreOutfitForStyle(a, styleKey));
   return outfits.slice(0, count);
+}
+
+/**
+ * Génère la composition valide la moins semblable aux tenues déjà proposées.
+ * Les pièces déjà utilisées sont évitées en priorité, mais restent disponibles
+ * si le dressing ne permet pas de composer autrement.
+ */
+export function generateDistinctOutfit(clothes, styleName, previousOutfits = [], weather = null) {
+  if (!Array.isArray(clothes) || clothes.length === 0) return null;
+
+  const previous = (Array.isArray(previousOutfits) ? previousOutfits : [])
+    .filter((outfit) => !outfit?.isError && !outfit?.isSkipped && Array.isArray(outfit?.pieces));
+  const previousSignatures = new Set(previous.map((outfit) => signatureForPieces(outfit.pieces)).filter(Boolean));
+  const usedIds = new Set(previous.flatMap((outfit) => outfit.pieces.map((piece) => piece?.id).filter((id) => id != null)));
+  const candidates = new Map();
+
+  for (let seed = 0; seed < 48; seed += 1) {
+    const preferred = generateOutfits(clothes, styleName, 1, seed, weather, usedIds)[0];
+    const unrestricted = generateOutfits(clothes, styleName, 1, seed, weather)[0];
+    for (const candidate of [preferred, unrestricted]) {
+      if (!candidate) continue;
+      const signature = signatureForPieces(candidate.pieces);
+      if (!signature || previousSignatures.has(signature)) continue;
+      candidates.set(signature, candidate);
+    }
+  }
+
+  if (!candidates.size) return null;
+  const priorUsage = new Map();
+  for (const outfit of previous) {
+    for (const piece of outfit.pieces) {
+      if (piece?.id != null) priorUsage.set(piece.id, (priorUsage.get(piece.id) || 0) + 1);
+    }
+  }
+  return [...candidates.values()].sort((a, b) => {
+    const reuseScore = (outfit) => outfit.pieces.reduce(
+      (total, piece) => total + (priorUsage.get(piece?.id) || 0),
+      0,
+    );
+    return reuseScore(a) - reuseScore(b);
+  })[0];
 }
 
 const ALLOWED_WEEK_DAY_KEYS = new Set([
@@ -509,6 +579,393 @@ export function sanitizeOutfitForStorage(outfit) {
   if (typeof source.isSkipped === "boolean") entry.isSkipped = source.isSkipped;
 
   return entry;
+}
+
+function signatureForPieces(pieces = []) {
+  return (Array.isArray(pieces) ? pieces : [])
+    .map((piece) => piece?.id)
+    .filter((id) => id != null)
+    .sort()
+    .join("|");
+}
+
+/**
+ * Cherche une tenue alternative valide dans la garde-robe pour la carte en cours
+ * (y compris en Chic/Minimaliste lorsqu'une seule paire ou un nombre limité
+ * de pièces est disponible).
+ */
+export function findAlternativeOutfit(outfit, clothes = [], index = 0, knownAlternatives = []) {
+  if (!outfit || !Array.isArray(clothes) || clothes.length === 0) return null;
+
+  // Les anciennes semaines peuvent n'avoir conservé que le badge affiché.
+  // Garder ce style évite de traiter une tenue Chic comme une tenue Casual.
+  const targetStyleKey =
+    normalizeRequestedStyle(outfit.style) ||
+    normalizeRequestedStyle(outfit.styleBadge) ||
+    "casual";
+  const weather = outfit.weather || null;
+  const currentPieces = Array.isArray(outfit.pieces) ? outfit.pieces : [];
+  const currentSignature = signatureForPieces(currentPieces);
+  const currentPieceIds = new Set(currentPieces.map((piece) => piece?.id).filter((id) => id != null));
+
+  const seenSignatures = new Set(outfit._editHistory || []);
+  if (currentSignature) seenSignatures.add(currentSignature);
+
+  const neckwearForChic = targetStyleKey === "chic"
+    ? clothes
+        .map(migrateGarment)
+        .find((p) => p && normalizeGarmentSlot(p) === SLOTS.ACCESSOIRE && isFormalNeckwear(p))
+    : null;
+
+  const withFormalNeckwearIfNeeded = (pieces) => {
+    if (!neckwearForChic || !Array.isArray(pieces)) return pieces;
+    if (pieces.some(isFormalNeckwear)) return pieces;
+    const base = pieces.find((p) => normalizeGarmentSlot(p) === SLOTS.BASE);
+    if (!base || !isShirt(base)) return pieces;
+    if (pieces.some((p) => p?.id === neckwearForChic.id)) return pieces;
+    return [...pieces, neckwearForChic];
+  };
+
+  const isAcceptable = (pieces, activeSeen) => {
+    const finalPieces = withFormalNeckwearIfNeeded(pieces);
+    if (!Array.isArray(finalPieces) || finalPieces.length === 0) return false;
+    if (!outfitRespectsWeather(finalPieces, weather, clothes)) return false;
+    if (targetStyleKey === "chic") {
+      const shoes = finalPieces.find((piece) => normalizeGarmentSlot(piece) === SLOTS.CHAUSSURES);
+      if (!shoes || !shoeColorMatchesOutfit(shoes, finalPieces.filter((piece) => piece !== shoes))) {
+        return false;
+      }
+    }
+    const sig = signatureForPieces(finalPieces);
+    if (!sig || activeSeen.has(sig)) return false;
+    return validateOutfit({ pieces: finalPieces, style: targetStyleKey, weather }, targetStyleKey, weather).isValid;
+  };
+
+  // Une régénération compose d'abord une tenue entière depuis le dressing.
+  // L'ancienne tenue sert seulement à classer les résultats (en privilégiant
+  // une alternative plus différente), jamais à retirer ses pièces du dressing.
+  let activeSeen = seenSignatures;
+  const collectRegeneratedCandidates = () => {
+    const candidates = [];
+    if (targetStyleKey === "chic" || targetStyleKey === "minimaliste") {
+    const garments = clothes
+      .map(migrateGarment)
+      .filter((piece) => piece && piece.type !== GARMENT_TYPES.AUTRE && piece.slot);
+    const bases = garments.filter(
+      (piece) => piece.slot === SLOTS.BASE && FORMAL_BASE_TYPES.has(piece.type),
+    );
+    const bottoms = garments.filter((piece) => piece.slot === SLOTS.BAS);
+    const dresses = garments.filter((piece) => piece.slot === SLOTS.ROBE);
+    const pulls = garments.filter(
+      (piece) => piece.slot === SLOTS.COUCHE && piece.type === GARMENT_TYPES.PULL,
+    );
+    const shoes = garments.filter((piece) => piece.slot === SLOTS.CHAUSSURES);
+    const availableJackets = garments.filter((piece) => piece.slot === SLOTS.VESTE);
+    const jackets = requiresOuterwear(weather) && availableJackets.length
+      ? availableJackets
+      : [null, ...availableJackets];
+    const looks = [
+      ...bases.flatMap((base) => bottoms.map((bottom) => [base, bottom])),
+      ...dresses.map((dress) => [dress]),
+    ];
+    for (const look of looks) {
+      for (const pull of pulls) {
+        for (const shoe of shoes) {
+          for (const jacket of jackets) {
+            const pieces = withFormalNeckwearIfNeeded([
+              ...look, pull, shoe, ...(jacket ? [jacket] : []),
+            ]);
+            if (isAcceptable(pieces, activeSeen)) candidates.push(pieces);
+          }
+        }
+      }
+    }
+  } else {
+    for (let seed = 0; seed < 48; seed += 1) {
+      for (const candidate of generateOutfits(clothes, targetStyleKey, 8, seed, weather)) {
+        if (isAcceptable(candidate.pieces, activeSeen)) {
+          candidates.push(candidate.pieces);
+        }
+      }
+    }
+    }
+    return candidates;
+  };
+
+  let regeneratedCandidates = collectRegeneratedCandidates();
+  if (!regeneratedCandidates.length && seenSignatures.size > (currentSignature ? 1 : 0)) {
+    activeSeen = new Set(currentSignature ? [currentSignature] : []);
+    regeneratedCandidates = collectRegeneratedCandidates();
+  }
+
+  if (regeneratedCandidates.length) {
+    regeneratedCandidates.sort((left, right) => {
+      const overlap = (pieces) => pieces.filter((piece) => currentPieceIds.has(piece.id)).length;
+      return overlap(left) - overlap(right);
+    });
+    const pieces = regeneratedCandidates[0];
+    const signature = signatureForPieces(pieces);
+    const replacement = buildOutfit(pieces, targetStyleKey, weather, {
+      id: `outfit-${index + 1}`,
+      name: outfit.name,
+      dayKey: outfit.dayKey,
+      styleBadge: getStyleLabel(targetStyleKey),
+      description: styleMateDescribe({ pieces }, styleMateRule(targetStyleKey)),
+      weatherSummary: outfit.weatherSummary,
+    });
+    return {
+      ...replacement,
+      name: outfit.name,
+      dayKey: outfit.dayKey,
+      _editHistory: [...activeSeen, signature].filter(Boolean),
+    };
+  }
+
+  const candidateWardrobe = clothes;
+
+  const searchWithSeen = (activeSeen) => {
+    if (targetStyleKey === "chic" || targetStyleKey === "minimaliste") {
+      // Garder les pièces encore adaptées en priorité : une tenue éditée doit
+      // changer le minimum nécessaire avant de reconstruire une combinaison.
+      const currentMigrated = currentPieces.map((piece) => migrateGarment(piece) || piece);
+      const migratedWardrobe = clothes
+        .map(migrateGarment)
+        .filter((piece) => piece && piece.type !== GARMENT_TYPES.AUTRE && piece.slot);
+      for (const currentPiece of currentMigrated) {
+        const slot = normalizeGarmentSlot(currentPiece);
+        const others = currentMigrated.filter((piece) => piece.id !== currentPiece.id);
+        const alternatives = migratedWardrobe.filter(
+          (piece) => piece.slot === slot && piece.id !== currentPiece.id,
+        );
+        for (const alternative of alternatives) {
+          const trial = [...others, alternative];
+          if (!isAcceptable(trial, activeSeen)) continue;
+          return buildOutfit(trial, targetStyleKey, weather, {
+            id: `outfit-${index + 1}`,
+            name: outfit.name,
+            dayKey: outfit.dayKey,
+            styleBadge: getStyleLabel(targetStyleKey),
+            description: styleMateDescribe({ pieces: trial }, styleMateRule(targetStyleKey)),
+            weatherSummary: outfit.weatherSummary,
+          });
+        }
+      }
+
+      const avoidVariants = [
+        currentPieceIds,
+        ...currentPieces
+          .filter((piece) => piece?.id != null)
+          .map((piece) => new Set([piece.id])),
+        new Set(),
+      ];
+      for (const avoidIds of avoidVariants) {
+        const formalRes = resolveFormalOutfit(clothes, {
+          weather,
+          avoidIds,
+          style: targetStyleKey,
+        });
+        if (formalRes.success && isAcceptable(formalRes.pieces, activeSeen)) {
+          return buildOutfit(formalRes.pieces, targetStyleKey, weather, {
+            id: `outfit-${index + 1}`,
+            name: outfit.name,
+            dayKey: outfit.dayKey,
+            styleBadge: getStyleLabel(targetStyleKey),
+            description: formalRes.justification,
+            weatherSummary: outfit.weatherSummary,
+          });
+        }
+      }
+
+      // Le résolveur choisit une seule pièce par emplacement. Si ses quelques
+      // variantes retombent sur la tenue affichée, parcourir les combinaisons
+      // Chic valides permet quand même de trouver une autre tenue disponible.
+      const formalWardrobe = clothes
+        .map(migrateGarment)
+        .filter((piece) => piece && piece.type !== GARMENT_TYPES.AUTRE && piece.slot);
+      const bases = formalWardrobe.filter(
+        (piece) => piece.slot === SLOTS.BASE && FORMAL_BASE_TYPES.has(piece.type),
+      );
+      const bottoms = formalWardrobe.filter((piece) => piece.slot === SLOTS.BAS);
+      const dresses = formalWardrobe.filter((piece) => piece.slot === SLOTS.ROBE);
+      const pulls = formalWardrobe.filter(
+        (piece) => piece.slot === SLOTS.COUCHE && piece.type === GARMENT_TYPES.PULL,
+      );
+      const shoes = formalWardrobe.filter((piece) => piece.slot === SLOTS.CHAUSSURES);
+      const availableJackets = formalWardrobe.filter((piece) => piece.slot === SLOTS.VESTE);
+      const jackets = requiresOuterwear(weather) && availableJackets.length
+        ? availableJackets
+        : [null, ...availableJackets];
+      const formalLooks = [
+        ...bases.flatMap((base) => bottoms.map((bottom) => [base, bottom])),
+        ...dresses.map((dress) => [dress]),
+      ];
+
+      for (const look of formalLooks) {
+        for (const pull of pulls) {
+          for (const shoe of shoes) {
+            for (const jacket of jackets) {
+              const trial = [...look, pull, shoe, ...(jacket ? [jacket] : [])];
+              if (!isAcceptable(trial, activeSeen)) continue;
+              return buildOutfit(trial, targetStyleKey, weather, {
+                id: `outfit-${index + 1}`,
+                name: outfit.name,
+                dayKey: outfit.dayKey,
+                styleBadge: getStyleLabel(targetStyleKey),
+                description: styleMateDescribe({ pieces: trial }, styleMateRule(targetStyleKey)),
+                weatherSummary: outfit.weatherSummary,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    for (const avoidSet of [currentPieceIds, new Set()]) {
+      for (let offset = 0; offset < 12; offset += 1) {
+        const alternatives = generateOutfits(
+          candidateWardrobe,
+          targetStyleKey,
+          6,
+          offset * 7 + 1,
+          weather,
+          avoidSet,
+        );
+        const match = alternatives.find((candidate) => isAcceptable(candidate.pieces, activeSeen));
+        if (match) return match;
+      }
+    }
+
+    // Repli déterministe : substitution ciblée d'une pièce ou passage en robe
+    const migratedWardrobe = candidateWardrobe
+      .map(migrateGarment)
+      .filter((piece) => piece && piece.type !== GARMENT_TYPES.AUTRE && piece.slot);
+    const currentMigrated = currentPieces.map((p) => migrateGarment(p) || p);
+
+    for (const currentPiece of currentMigrated) {
+      const slot = normalizeGarmentSlot(currentPiece);
+      const others = currentMigrated.filter((p) => p.id !== currentPiece.id);
+      const pool = migratedWardrobe.filter(
+        (p) => p.slot === slot && !currentPieceIds.has(p.id),
+      );
+      for (const alt of pool) {
+        const trial = [...others, alt];
+        if (isAcceptable(trial, activeSeen)) {
+          return buildOutfit(trial, targetStyleKey, weather, {
+            id: `outfit-${index + 1}`,
+            name: outfit.name,
+            dayKey: outfit.dayKey,
+            styleBadge: getStyleLabel(targetStyleKey),
+            description: styleMateDescribe({ pieces: trial }, styleMateRule(targetStyleKey)),
+            weatherSummary: outfit.weatherSummary,
+          });
+        }
+      }
+    }
+
+    // Essayer aussi l'ajout ou le changement de veste/accessoire ou d'une robe
+    const robes = migratedWardrobe.filter((p) => p.slot === SLOTS.ROBE);
+    const pulls = migratedWardrobe.filter(
+      (p) => p.slot === SLOTS.COUCHE && p.type === GARMENT_TYPES.PULL,
+    );
+    const shoes = migratedWardrobe.filter((p) => p.slot === SLOTS.CHAUSSURES);
+    for (const robe of robes) {
+      for (const pull of pulls) {
+        for (const shoe of shoes) {
+          const trial = [robe, pull, shoe];
+          if (isAcceptable(trial, activeSeen)) {
+            return buildOutfit(trial, targetStyleKey, weather, {
+              id: `outfit-${index + 1}`,
+              name: outfit.name,
+              dayKey: outfit.dayKey,
+              styleBadge: getStyleLabel(targetStyleKey),
+              description: styleMateDescribe({ pieces: trial }, styleMateRule(targetStyleKey)),
+              weatherSummary: outfit.weatherSummary,
+            });
+          }
+        }
+      }
+    }
+
+    const extraPieces = migratedWardrobe.filter(
+      (p) =>
+        (p.slot === SLOTS.VESTE || p.slot === SLOTS.ACCESSOIRE) &&
+        !currentPieceIds.has(p.id),
+    );
+    for (const extra of extraPieces) {
+      const withoutSameSlot = extra.slot === SLOTS.VESTE
+        ? currentMigrated.filter((p) => p.slot !== SLOTS.VESTE)
+        : currentMigrated;
+      const trial = [...withoutSameSlot, extra];
+      if (isAcceptable(trial, activeSeen)) {
+        return buildOutfit(trial, targetStyleKey, weather, {
+          id: `outfit-${index + 1}`,
+          name: outfit.name,
+          dayKey: outfit.dayKey,
+          styleBadge: getStyleLabel(targetStyleKey),
+          description: styleMateDescribe({ pieces: trial }, styleMateRule(targetStyleKey)),
+          weatherSummary: outfit.weatherSummary,
+        });
+      }
+    }
+
+    return null;
+  };
+
+  let replacement = null;
+  if (!replacement) replacement = searchWithSeen(activeSeen);
+  if (!replacement && seenSignatures.size > (currentSignature ? 1 : 0)) {
+    activeSeen = new Set([currentSignature]);
+    replacement = searchWithSeen(activeSeen);
+  }
+
+  // Dernière passe de génération : les propositions déjà vues peuvent être
+  // réutilisées, mais la tenue actuellement affichée reste exclue. Cela évite
+  // de bloquer le bouton simplement parce que l'historique a été épuisé.
+  if (!replacement) {
+    const excludeCurrent = new Set(currentSignature ? [currentSignature] : []);
+    const maxSeed = Math.max(48, Math.min(128, clothes.length));
+    for (let seed = 0; seed < maxSeed && !replacement; seed += 1) {
+      const candidates = generateOutfits(clothes, targetStyleKey, 12, seed, weather);
+      const match = candidates.find((candidate) => isAcceptable(candidate.pieces, excludeCurrent));
+      if (match) replacement = match;
+    }
+  }
+
+  // Une proposition Chic générée pour un autre jour reste un recours valide si
+  // la génération relancée ne produit rien de distinct pour cette carte.
+  if (!replacement && Array.isArray(knownAlternatives)) {
+    for (const candidate of knownAlternatives) {
+      if (normalizeRequestedStyle(candidate?.style || candidate?.styleBadge) !== targetStyleKey) continue;
+      const pieces = Array.isArray(candidate.pieces) ? candidate.pieces : [];
+      if (!pieces.length || pieces.some((piece) => !clothes.some((available) => available.id === piece.id))) continue;
+      if (!isAcceptable(pieces, new Set(currentSignature ? [currentSignature] : []))) continue;
+      replacement = buildOutfit(pieces, targetStyleKey, weather, {
+        id: `outfit-${index + 1}`,
+        name: outfit.name,
+        dayKey: outfit.dayKey,
+        styleBadge: getStyleLabel(targetStyleKey),
+        description: candidate.description || styleMateDescribe({ pieces }, styleMateRule(targetStyleKey)),
+        weatherSummary: outfit.weatherSummary,
+      });
+      break;
+    }
+  }
+
+  if (!replacement) return null;
+
+  const finalPieces = withFormalNeckwearIfNeeded(replacement.pieces);
+  const newSig = signatureForPieces(finalPieces);
+  return {
+    ...replacement,
+    pieces: finalPieces,
+    style: targetStyleKey,
+    styleBadge: getStyleLabel(targetStyleKey),
+    name: outfit.name,
+    dayKey: outfit.dayKey,
+    weather,
+    weatherSummary: outfit.weatherSummary,
+    _editHistory: [...activeSeen, newSig].filter(Boolean),
+  };
 }
 
 export {

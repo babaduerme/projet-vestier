@@ -70,25 +70,25 @@ les défauts assumés restent listés et hiérarchisés.
   peut pas inventer des pièces de style.
 - **Statut** : corrigé.
 
-### M8. Réessai d'une journée Chic sans chaussures habillées — ouvert
+### M8. Réessai d'une journée Chic sans chaussures adaptées — corrigé
 
 - **Constat** : lorsque la première composition échoue, il fallait cliquer sur
-  « Réessayer cette journée » pour lancer une seconde tentative. La capture
-  montre aussi le cas où les chaussures habillées sont réellement absentes.
+  « Réessayer cette journée » pour lancer une seconde tentative. Les chaussures
+  habillées pouvaient aussi être absentes.
 - **Risque** : le bouton donne l'impression qu'une nouvelle tentative peut
   résoudre une pièce absente ; l'utilisateur reste bloqué sans indication
   d'action adaptée.
-- **Contrainte** : la règle Chic exige des chaussures habillées ; accepter des
-  baskets pour faire disparaître l'erreur serait contraire au cahier des charges.
+- **Règle** : le type de chaussure est libre en Chic ; sa couleur doit s'accorder
+  avec le reste de la tenue.
 - **Correction** : après la génération complète, chaque journée en échec est
   relancée une fois automatiquement par le même chemin que le bouton. La carte
   propose aussi Casual, Rock ou Streetwear, puis met à jour le planning du jour
   et tente la génération avec le style choisi.
-- **Reste** : si aucune chaussure habillée n'existe réellement, le résolveur doit
-  continuer à refuser la tenue Chic. Le parcours d'aide à la garde-robe ou au
-  changement de style reste à améliorer.
-- **Statut** : partiellement corrigé ; relance automatique couverte par test de
-  branchement, parcours Firebase réel à valider.
+- **Correction** : le résolveur Chic, le diagnostic, le validateur et la
+  régénération acceptent tout type de chaussure si ses couleurs s'accordent ;
+  les autres règles Chic restent inchangées.
+- **Statut** : corrigé et couvert par tests unitaires ; parcours Firebase réel
+  à valider.
 
 ### M9. Une seule semaine conservée — corrigé
 

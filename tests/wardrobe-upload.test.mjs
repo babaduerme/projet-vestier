@@ -34,7 +34,7 @@ test("caméra et documents alimentent le même traitement d'image", () => {
   assert.match(script, /processSelectedFile\(file\)/);
   assert.match(script, /fileInput\?\.addEventListener\("change", handleSelectedImage\)/);
   assert.match(script, /cameraInput\?\.addEventListener\("change", handleSelectedImage\)/);
-  assert.match(script, /processSelectedFile\(file\);\n\}/);
+  assert.match(script, /processSelectedFile\(file\);\r?\n\}/);
 });
 
 test("le modèle commence à charger dès le choix de la photo et classe une seule image", () => {

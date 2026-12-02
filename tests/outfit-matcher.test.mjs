@@ -13,6 +13,7 @@ import {
   validateOutfit,
   repairOrDiscardOutfit,
   resolveChicOutfit,
+  shoeColorMatchesOutfit,
   checkWardrobeCompleteness,
   OUTFIT_MATCHER_PROMPT,
 } from "../public/js/shared/outfit-matcher.js";
@@ -401,10 +402,76 @@ test("ÉTAPE 3 : Pièce de type 'autre' rejetée d'une tenue", () => {
 // ÉTAPE 4 — CHIC STRICT
 // ============================================================================
 
-test("ÉTAPE 4 : Chic exige des chaussures habillées", () => {
+test("ÉTAPE 4 : Chic accepte une chaussure disponible dont la couleur convient", () => {
   const res = resolveChicOutfit(TEST_WARDROBE, { weather: { min: 6, max: 10 } });
+  assert.equal(res.success, true);
+  assert.ok(res.pieces.some((piece) => piece.type === GARMENT_TYPES.BASKETS));
+});
+
+test("Chic refuse une chaussure multicolore sans couleur commune avec la tenue", () => {
+  const wardrobeWithSportShoes = [
+    ...TEST_WARDROBE.filter((piece) => !/basket/i.test(piece.name)),
+    { id: "sport-shoes", name: "baskets running multicolores", category: "chaussures" },
+  ];
+  const res = resolveChicOutfit(wardrobeWithSportShoes);
   assert.equal(res.success, false);
-  assert.ok(res.message.includes("chaussures habillées"));
+  assert.match(res.message, /couleur s'accorde avec la tenue/i);
+});
+
+test("en Chic, les chaussures sont acceptées si leur couleur s'accorde avec la tenue", () => {
+  const redRunningShoes = { id: "red-shoes", name: "baskets running rouges", colors: "rouge" };
+  const blackShirt = { id: "shirt", name: "chemise noire", colors: "noir" };
+  const redShirt = { id: "red-shirt", name: "chemise rouge", colors: "rouge" };
+
+  assert.equal(shoeColorMatchesOutfit(redRunningShoes, [blackShirt]), false);
+  assert.equal(shoeColorMatchesOutfit(redRunningShoes, [redShirt]), true);
+  assert.equal(
+    shoeColorMatchesOutfit(
+      { id: "white-sneakers", name: "baskets blanches", colors: "blanc" },
+      [blackShirt],
+    ),
+    true,
+  );
+
+  const mismatchedOutfit = validateOutfit(
+    [blackShirt, { name: "pull beige" }, { name: "pantalon noir" }, redRunningShoes],
+    "chic",
+  );
+  assert.equal(mismatchedOutfit.isValid, false);
+  assert.ok(mismatchedOutfit.errors.some((error) => /couleur.*chaussures/i.test(error)));
+  const matchingOutfit = validateOutfit(
+    [redShirt, { name: "pull beige" }, { name: "pantalon noir" }, redRunningShoes],
+    "chic",
+  );
+  assert.equal(matchingOutfit.isValid, true);
+});
+
+test("le style Chic ne favorise aucun type de chaussure", () => {
+  const sneakers = { type: GARMENT_TYPES.BASKETS, name: "baskets blanches" };
+  const formalShoes = { type: GARMENT_TYPES.CHAUSSURES_VILLE, name: "mocassins noirs" };
+  assert.equal(scoreStyle(sneakers, "chic"), scoreStyle(formalShoes, "chic"));
+});
+
+test("le résolveur Chic prend des chaussures de tout type si la couleur s'accorde", () => {
+  const matchingWardrobe = [
+    { id: "red-shirt", name: "chemise rouge", colors: "rouge" },
+    { id: "pull", name: "pull beige", colors: "beige" },
+    { id: "pants", name: "pantalon noir", colors: "noir" },
+    { id: "red-running-shoes", name: "baskets running rouges", colors: "rouge" },
+  ];
+  const result = resolveChicOutfit(matchingWardrobe);
+
+  assert.equal(result.success, true);
+  assert.ok(result.pieces.some((piece) => piece.id === "red-running-shoes"));
+});
+
+test("la garde-robe Chic est complète avec n'importe quel type de chaussures assorties", () => {
+  const completeness = checkWardrobeCompleteness(
+    TEST_WARDROBE.filter((piece) => !/mocassin|derby|escarpin|bottine/i.test(piece.name)),
+    "chic",
+  );
+  assert.equal(completeness.canCompose, true);
+  assert.deepEqual(completeness.missingSlots, []);
 });
 
 test("ÉTAPE 4 : Signalement précis du slot manquant si aucune chaussure", () => {

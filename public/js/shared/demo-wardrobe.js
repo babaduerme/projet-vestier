@@ -1,6 +1,5 @@
 // Photos des pièces sans adresse d'image propre :
-// - pièces de démonstration historiques (catalogue Myntra ; « hq/ » : Unsplash HD) ;
-// - pièces du catalogue d'exemple (`styleai-catalog-*`), servies localement.
+// pièces de démonstration historiques (catalogue Myntra ; « hq/ » : Unsplash HD).
 const demoPhotos = new Map([
   ["styleai-demo-shirt", "hq/shirt"],
   ["styleai-demo-sweater", "sweater"],
@@ -13,16 +12,11 @@ const demoPhotos = new Map([
   ["styleai-demo-coat", "coat"],
 ]);
 
-const CATALOG_PREFIX = "styleai-catalog-";
 const SAFE_URL = /^https:\/\//i;
-const SAFE_KEY = /^[a-z0-9-]{1,60}$/;
 
 export function getClothPhotoUrl(cloth) {
   const url = typeof cloth?.imageUrl === "string" ? cloth.imageUrl.trim() : "";
   if (SAFE_URL.test(url)) return url;
-  const catalogKey = cloth?.catalogKey ||
-    (cloth?.id?.startsWith(CATALOG_PREFIX) ? cloth.id.slice(CATALOG_PREFIX.length) : null);
-  if (catalogKey && SAFE_KEY.test(catalogKey)) return `/assets/img/catalog/${catalogKey}.jpg`;
   const photo = demoPhotos.get(cloth?.id);
   return photo ? `/assets/img/demo/${photo}.jpg` : null;
 }

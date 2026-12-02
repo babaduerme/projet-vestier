@@ -4,7 +4,7 @@
  * Règles métier :
  * ÉTAPE 1 : Modèle de données précis (type précis -> slot déduit par table unique)
  * ÉTAPE 3 : Validateur déterministe unique validateOutfit(outfit, style, meteo)
- * ÉTAPE 4 : Chic strict avec chaussures habillées
+ * ÉTAPE 4 : Chic avec chaussures assorties par couleur
  * ÉTAPE 5 : Prompt système de l'agent Outfit Matcher
  */
 
@@ -469,9 +469,7 @@ export function scoreStyle(piece, style) {
     add(/noir|blanc|gris|beige|marine/.test(text), 1);
   } else if (styleKey === "chic") {
     add([GARMENT_TYPES.CHEMISE, GARMENT_TYPES.POLO, GARMENT_TYPES.ROBE].includes(type), 2);
-    add([GARMENT_TYPES.CHAUSSURES_VILLE, GARMENT_TYPES.BOTTES].includes(type), 2);
     add(type === GARMENT_TYPES.MANTEAU && /noir|gris|marine|beige/.test(text), 1);
-    add(type === GARMENT_TYPES.BASKETS && isSoberSneaker(piece), 1);
   } else {
     add(type !== GARMENT_TYPES.AUTRE, 1);
   }
@@ -513,16 +511,49 @@ export function isFormalNeckwear(piece) {
   return type === GARMENT_TYPES.CRAVATE || type === GARMENT_TYPES.NOEUD_PAPILLON;
 }
 
+const COLOR_FAMILY_PATTERNS = [
+  ["black", /\bnoir(?:e|es|s)?\b|\bblack\b/],
+  ["white", /\bblanc(?:he|hes|s)?\b|\bwhite\b/],
+  ["gray", /\bgris(?:e|es)?\b|\bgray\b|\bgrey\b/],
+  ["beige", /\bbeige\b|\becru\b|\bcreme\b|\bcream\b/],
+  ["navy", /\bmarine\b|\bbleu marine\b|\bnavy\b/],
+  ["blue", /\bbleu\b(?!\s+marine\b)|\bblue\b/],
+  ["red", /\brouge\b|\bbordeaux\b|\bburgundy\b/],
+  ["pink", /\brose\b|\bpink\b/],
+  ["brown", /\bmarron\b|\bbrun\b|\bcamel\b|\bbrown\b/],
+  ["green", /\bvert\b|\bverte\b|\bkaki\b|\bolive\b|\bgreen\b/],
+  ["yellow", /\bjaune\b|\byellow\b/],
+  ["orange", /\borange\b/],
+  ["purple", /\bviolet(?:te)?\b|\bprune\b|\bpurple\b/],
+];
+const NEUTRAL_SHOE_COLOR_FAMILIES = new Set([
+  "black", "white", "gray", "beige", "navy", "brown",
+]);
+
+function colorFamiliesForPiece(piece) {
+  const text = cleanText([piece?.colors, piece?.color, piece?.name].filter(Boolean).join(" "));
+  return new Set(COLOR_FAMILY_PATTERNS
+    .filter(([, pattern]) => pattern.test(text))
+    .map(([family]) => family));
+}
+
 /**
- * Vérifie si une basket est sobre (unie, neutre, sans motif voyant)
- * @param {object} piece
- * @returns {boolean}
+ * Vérifie que les chaussures s'accordent avec les couleurs du reste de la tenue.
+ * Les tons neutres s'accordent librement ; une couleur vive doit être reprise
+ * par au moins un autre vêtement.
  */
-export function isSoberSneaker(piece) {
-  const type = piece?.type || detectGarmentType(piece?.name, piece?.category);
-  if (type !== GARMENT_TYPES.BASKETS) return false;
-  const text = cleanText(`${piece?.name || ""} ${piece?.description || ""}`);
-  return !/sport|running|flashy|fluo|multicolore|paillettes/.test(text);
+export function shoeColorMatchesOutfit(shoes, otherPieces = []) {
+  const shoeColors = colorFamiliesForPiece(shoes);
+  if (!shoeColors.size) {
+    const shoeText = cleanText([shoes?.name, shoes?.description, shoes?.colors].filter(Boolean).join(" "));
+    return !/\bmulticolore?s?\b|\bmulticolor(?:ed)?\b/.test(shoeText);
+  }
+  const outfitColors = new Set((Array.isArray(otherPieces) ? otherPieces : [])
+    .flatMap((piece) => [...colorFamiliesForPiece(piece)])
+    .filter(Boolean));
+  return [...shoeColors]
+    .filter((family) => !NEUTRAL_SHOE_COLOR_FAMILIES.has(family))
+    .every((family) => outfitColors.has(family));
 }
 
 /**
@@ -679,6 +710,16 @@ export function validateOutfit(outfit, styleParam = "casual", weatherParam = nul
   if (!hasShoes) {
     errors.push("Le slot CHAUSSURES est obligatoire.");
     missingSlots.push(SLOTS.CHAUSSURES);
+  }
+  if (
+    cleanStyle === "chic" &&
+    hasShoes &&
+    !shoeColorMatchesOutfit(
+      bySlot[SLOTS.CHAUSSURES][0],
+      pieceList.filter((piece) => normalizeGarmentSlot(piece) !== SLOTS.CHAUSSURES),
+    )
+  ) {
+    errors.push("La couleur des chaussures doit s'accorder avec le reste de la tenue Chic.");
   }
 
   if (hasRobe) {
@@ -1047,7 +1088,7 @@ export function repairOrDiscardOutfit(outfit, style = "casual", weather = null, 
  * Compose une tenue formelle (Chic ou Minimaliste) :
  * - base chemise ou polo, jamais de t-shirt ;
  * - pull obligatoire, jamais de hoodie ;
- * - Chic : chaussures habillées ; Minimaliste : chaussures libres.
+ * - Chic : chaussures assorties par couleur ; Minimaliste : chaussures libres.
  *
  * @param {Array} wardrobe
  * @param {object} [options={}]
@@ -1060,7 +1101,6 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
     style = "chic",
   } = options;
   const styleKey = cleanText(style) === "minimaliste" ? "minimaliste" : "chic";
-  const strictShoes = styleKey === "chic";
   const targetStyle = styleKey === "minimaliste" ? "Minimaliste" : "Chic";
   const migrated = toGarmentCatalog(wardrobe);
   const isAvailable = (piece) => !avoidIds.has(piece.id);
@@ -1084,12 +1124,7 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
   const candidatesNeckwear = styleKey === "chic"
     ? pickPool((p) => p.slot === SLOTS.ACCESSOIRE && isFormalNeckwear(p))
     : [];
-  const candidatesChaussures = pickPool((p) =>
-    strictShoes
-      ? p.slot === SLOTS.CHAUSSURES &&
-        (p.type === GARMENT_TYPES.CHAUSSURES_VILLE || p.type === GARMENT_TYPES.BOTTES)
-      : p.slot === SLOTS.CHAUSSURES,
-  );
+  const candidatesChaussures = pickPool((p) => p.slot === SLOTS.CHAUSSURES);
 
   const targetShoes = candidatesChaussures;
 
@@ -1105,8 +1140,8 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
   // Diagnostic précis, dans l'ordre où les pièces sont nécessaires.
   if (!targetShoes.length) {
     return failure(
-      strictShoes ? "il manque : des chaussures habillées" : "il manque : des chaussures",
-      strictShoes ? "des chaussures habillées" : "des chaussures",
+      "il manque : des chaussures",
+      "des chaussures",
     );
   }
 
@@ -1145,7 +1180,6 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
 
   // Couche chaude obligatoire : TOUJOURS un pull, jamais un hoodie.
   pieces.push(candidatesPull[0]);
-  pieces.push(targetShoes[0]);
 
   const temp = getEffectiveTemperature(weather);
   const maxTemp = weather?.max ?? weather?.temperature_max;
@@ -1168,6 +1202,15 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
     pieces.push(candidatesNeckwear[0]);
   }
 
+  const compatibleShoes = targetShoes.filter((shoe) => shoeColorMatchesOutfit(shoe, pieces));
+  if (!compatibleShoes.length) {
+    return failure(
+      "il manque : des chaussures dont la couleur s'accorde avec la tenue",
+      "des chaussures assorties",
+    );
+  }
+  pieces.push(compatibleShoes[0]);
+
   const orderedPieces = sortPiecesBySlot(dedupePiecesBySlot(pieces));
   const validation = validateOutfit(orderedPieces, targetStyle, weather);
   if (!validation.isValid) {
@@ -1187,7 +1230,7 @@ export function resolveFormalOutfit(wardrobe, options = {}) {
     justification:
       styleKey === "minimaliste"
         ? "Tenue minimaliste épurée avec chemise ou polo et pull."
-        : "Tenue chic et raffinée avec chemise ou polo, pull et chaussures habillées.",
+        : "Tenue chic avec chemise ou polo, pull et chaussures assorties par couleur.",
   };
 }
 
@@ -1227,15 +1270,7 @@ export function explainMissingPieces(clothes, style = "casual") {
   const bas = migrated.filter((piece) => piece.slot === SLOTS.BAS);
   const robes = migrated.filter((piece) => piece.slot === SLOTS.ROBE);
   const shoes = migrated.filter((piece) => piece.slot === SLOTS.CHAUSSURES);
-  const formalShoes = shoes.filter(
-    (piece) =>
-      piece.type === GARMENT_TYPES.CHAUSSURES_VILLE || piece.type === GARMENT_TYPES.BOTTES,
-  );
-
-  if (strictChic && formalShoes.length === 0) {
-    return "des chaussures habillées";
-  }
-  if (!strictChic && shoes.length === 0) {
+  if (shoes.length === 0) {
     return "des chaussures";
   }
 
@@ -1266,6 +1301,15 @@ export function explainMissingPieces(clothes, style = "casual") {
 
   if (robes.length === 0 && bas.length === 0) {
     return "un pantalon, un jean ou une jupe";
+  }
+
+  if (
+    strictChic &&
+    !shoes.some((shoe) =>
+      shoeColorMatchesOutfit(shoe, migrated.filter((piece) => piece.slot !== SLOTS.CHAUSSURES)),
+    )
+  ) {
+    return "des chaussures dont la couleur s'accorde avec la tenue";
   }
 
   return null;
@@ -1468,12 +1512,12 @@ RÈGLES STRICTES DE COMPOSITION :
 5. RÈGLE DU PULL : un pull est compatible avec une chemise, un polo ou un t-shirt (et avec une robe).
 6. RÈGLE DES COUCHES : une pièce de slot COUCHE ou VESTE (veste, manteau) ne se porte JAMAIS seule : une pièce de slot BASE est OBLIGATOIRE dessous.
 7. MÉTÉO :
-   - Par temps froid (< 16 °C) : une VESTE (manteau) est recommandée si elle est disponible, mais la couche chaude pull/hoodie reste obligatoire.
+   - Par temps froid (< 16 °C) : ajoute une VESTE (blouson ou manteau) si elle est disponible ; la couche chaude pull/hoodie reste également obligatoire.
    - Par temps de pluie (>= 40 %) : privilégie une veste ou un manteau imperméable et évite daim/toile.
    - Par temps chaud (> 24 °C) : le pull ou le hoodie reste obligatoire ; choisis une matière légère si possible.
 8. RÈGLE DE LA CRAVATE : Une cravate ou un nœud papillon se porte UNIQUEMENT avec une CHEMISE (jamais avec t-shirt, polo, sweat ou hoodie) et EXCLUSIVEMENT pour le style 'Chic'.
 9. RÈGLE D'UNICITÉ : Un seul élément par slot, sauf ACCESSOIRE (maximum 3). Aucun vêtement de type 'autre'.
-10. STYLE CHIC STRICT : En Chic, jamais de t-shirt : utilise une chemise ou un polo. La couche chaude est TOUJOURS un pull, jamais un hoodie. Utilise des chaussures habillées. S'il manque une pièce, indique précisément « aucun pull disponible » ou « aucun polo ou chemise disponible » ; ne remplace jamais le style Chic par « Chic décontracté ».
+10. STYLE CHIC STRICT : En Chic, jamais de t-shirt : utilise une chemise ou un polo. La couche chaude est TOUJOURS un pull, jamais un hoodie. Le type de chaussure est libre ; choisis des chaussures dont la couleur s'accorde avec le reste de la tenue. S'il manque une pièce, indique-la précisément ; ne remplace jamais le style Chic par « Chic décontracté ».
 11. MINIMALISTE : hérite de Chic (chemise ou polo, pull, jamais de t-shirt, jamais de hoodie) mais sans cravate, nœud papillon ni fioritures.
 12. STREETWEAR : base t-shirt ou débardeur uniquement ; jamais de polo ni de chemise. La couche chaude reste pull ou hoodie (hoodie sur t-shirt uniquement).
 13. Tu ne choisis QUE des IDs existants fournis. N'invente JAMAIS d'ID ni de vêtement.

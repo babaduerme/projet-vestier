@@ -35,8 +35,21 @@
 .saved-week-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.5rem;padding:.8rem 1rem}
 .saved-week-title{min-width:0;margin:0;font-family:var(--font-display);font-size:1.25rem;overflow-wrap:anywhere}
 .saved-week-item > button{margin:0;min-height:42px}
+/* Les semaines reprennent le langage visuel des cartes de valises sauvegardées. */
+.saved-week-panel{margin-top:clamp(2rem,5vw,3rem)}
+.saved-week-heading{display:flex;align-items:center;gap:.8rem;margin-bottom:1rem}
+.saved-week-heading h2{margin:0;color:var(--ui-ink);font-family:var(--font-display);font-size:clamp(2rem,4vw,2.8rem);font-weight:400;line-height:1.1}
+.saved-week-heading .trip-count{display:grid;place-items:center;flex:none;width:2.4rem;height:2.4rem;margin:0;border:1px solid var(--ui-line);border-radius:50%;background:var(--ui-card-raised);color:var(--ui-muted);font-size:.9rem}
+.saved-week-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem;width:100%;max-width:400px}
+.saved-week-item{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.85rem 1rem;border:1px solid var(--ui-line);border-radius:var(--ui-radius-lg);background:var(--ui-bg)}
+.saved-week-title{min-width:0;flex:1;margin:0;font-family:var(--font-display);font-size:1.55rem;font-weight:400;line-height:1.15;overflow-wrap:normal}
+.saved-week-item > button{min-height:44px;padding:.45rem 1rem;border:1px solid var(--ui-line);border-radius:var(--ui-pill);background:transparent;color:var(--ui-ink);font:500 1rem var(--font-body);box-shadow:none}
+.saved-week-item > button:hover{transform:none;box-shadow:none;background:var(--ui-card-raised)}
+.saved-week-item > button[data-delete-week]{border-color:var(--ui-accent);color:var(--ui-accent)}
+.saved-week-item > button[data-delete-week]:hover{background:var(--ui-accent);color:var(--ui-bg)}
 @media(max-width:1000px){.weekly-style-planner{grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}.outfits-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.weekly-style-planner{grid-template-columns:repeat(7,minmax(150px,1fr));overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory;margin-inline:-.25rem;padding:.25rem}.weekly-style-planner::-webkit-scrollbar{display:none}.outfit-layer-section{grid-template-columns:1fr;gap:.35rem}.outfit-layer-heading{margin:0}.outfit-piece .piece-thumb{width:58px;height:76px}.saved-week-item{grid-template-columns:minmax(0,1fr) auto}.saved-week-title{grid-column:1/-1}.saved-week-item > button{justify-self:start}}
+@media(max-width:700px){.weekly-style-planner{grid-template-columns:repeat(7,minmax(150px,1fr));overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory;margin-inline:-.25rem;padding:.25rem}.weekly-style-planner::-webkit-scrollbar{display:none}.outfit-layer-section{grid-template-columns:1fr;gap:.35rem}.outfit-layer-heading{margin:0}.outfit-piece .piece-thumb{width:58px;height:76px}.saved-week-heading{gap:.65rem}.saved-week-heading h2{font-size:clamp(1.8rem,8vw,2.4rem)}.saved-week-item{flex-wrap:nowrap;padding:.8rem;gap:.5rem}.saved-week-title{flex:1 1 auto;font-size:1.15rem;overflow-wrap:anywhere}.saved-week-item > button{flex:0 0 auto;min-height:42px;padding:.4rem .65rem;font-size:.82rem}}
+@media(max-width:420px){.saved-week-item{flex-wrap:wrap}.saved-week-title{flex:1 1 100%}.saved-week-item > button{flex:1 1 auto}}
 .outfit-description{margin:.35rem .9rem .25rem;padding:.7rem .85rem;border-left:3px solid var(--ui-accent);border-radius:0 var(--ui-radius-sm) var(--ui-radius-sm) 0;background:color-mix(in srgb,var(--ui-accent) 8%,var(--ui-bg));font-size:.9rem;line-height:1.5}
 .outfit-weather{display:flex;align-items:center;gap:.5rem;margin:.35rem .9rem .75rem;padding:.6rem .8rem;border:1px solid var(--ui-line);border-radius:var(--ui-radius-sm);background:var(--ui-bg);color:var(--ui-muted);font-size:.82rem;line-height:1.4}
 .outfit-weather::before{content:"☁";color:var(--ui-accent);font-size:1rem}

@@ -1,6 +1,7 @@
 # Conformité au cahier des charges
 
-Référence : `Projet_fil_rouge_consignes.docx`, fourni le 17 novembre 2026.
+Référence : `Projet_fil_rouge_consignes (1).docx`, fourni dans la demande du
+2 décembre 2026.
 Cette matrice distingue les éléments vérifiés dans le dépôt des parcours qui
 nécessitent l'environnement Firebase réel ou une pièce fournie par le binôme.
 
@@ -214,3 +215,31 @@ les variables inutilisées (`--ui-space-*`, `--color-*`, `--ink`, `--muted`,
 - Chaque pièce a été vérifiée avec `migrateGarment` : type, slot et couleur
   sont cohérents, aucune pièce n'est marquée « Couleur à vérifier ».
 - Les données respectent `isValidCloth` dans `firestore.rules`.
+
+## Chaussures assorties du style Chic (2 décembre 2026)
+
+- Chic conserve ses règles de base (chemise ou polo et pull). Le type de
+  chaussure est libre ; sa couleur doit s'accorder avec le reste de la tenue.
+- Le résolveur, le diagnostic, le validateur et la régénération appliquent cette
+  règle.
+- Vérification ciblée : 70 tests réussis, aucun échec.
+
+## Couche extérieure par temps froid (2 décembre 2026)
+
+- À moins de 16 °C, si une veste ou un manteau est disponible, la génération
+  et la régénération l'incluent. Le dressing reste la seule source des pièces.
+- Un test de régression vérifie la régénération CHIC à −1 °C.
+
+## 12. Vérification du cahier fourni — 2 décembre 2026
+
+- La suite complète `npm test` passe : 140 tests réussis, aucun échec.
+- Les livrables présents ont été rapprochés du cahier : README, spécification,
+  modèle de données, dix cas principaux plus douze cas bonus, journal de prompts
+  et revue critique.
+- Les parcours Firebase/Cloudinary en direct et l'installation sur une machine
+  vierge ne sont pas attestés par cette exécution de tests ; les cas manuels
+  restent explicitement « non exécuté » dans `TESTS.md`.
+- La photo de la spécification manuscrite de la séance 1 reste à fournir par le
+  binôme. Elle ne peut pas être reconstituée fidèlement depuis le dépôt.
+- La chronologie prouvant que les dix cas ont été écrits avant le code reste
+  invérifiable avec l'historique disponible.
