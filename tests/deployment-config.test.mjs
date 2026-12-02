@@ -10,7 +10,7 @@ test("Render publie le serveur web Node avec santé et port injectés", async ()
 
   assert.match(blueprint, /type:\s*web/);
   assert.match(blueprint, /runtime:\s*node/);
-  assert.match(blueprint, /buildCommand:\s*npm ci/);
+  assert.match(blueprint, /buildCommand:\s*npm ci --omit=dev/);
   assert.match(blueprint, /startCommand:\s*npm start/);
   assert.match(blueprint, /healthCheckPath:\s*\/api\/health/);
   assert.match(server, /process\.env\.HOST\s*\|\|\s*"0\.0\.0\.0"/);

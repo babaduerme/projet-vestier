@@ -2,7 +2,7 @@
 
 ## Architecture préparée
 
-Le dépôt contient `render.yaml` pour publier le site statique et l'API Node dans un même service Render. La configuration choisit l'offre Free en région de Francfort, utilise `npm ci` et `npm start`, fixe Node 24.22.1 et déclare `/api/health` comme contrôle de santé. Le serveur écoute sur `0.0.0.0` et le port `PORT` fourni par Render.
+Le dépôt contient `render.yaml` pour publier le site statique et l'API Node dans un même service Render. La configuration choisit l'offre Free en région de Francfort, utilise `npm ci --omit=dev` et `npm start`, fixe Node 24.22.1 et déclare `/api/health` comme contrôle de santé. Le serveur écoute sur `0.0.0.0` et le port `PORT` fourni par Render. Les outils de développement ne sont pas installés dans l'instance publiée.
 
 Voir [`DEPLOIEMENT.md`](../../DEPLOIEMENT.md) pour la mise en service, les limites, la maintenance et les sauvegardes.
 

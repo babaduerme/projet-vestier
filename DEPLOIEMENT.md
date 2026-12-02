@@ -4,7 +4,7 @@
 
 Render héberge l'application statique et son API Node.js dans un seul service web. Les routes `/api/*` et les pages utilisent ainsi la même origine. Firebase Authentication et Firestore restent les services d'identité et de données ; Cloudinary conserve les images. Aucune donnée utilisateur ne doit être écrite sur le disque du serveur Render.
 
-Le fichier `render.yaml` crée le service gratuit dans la région de Francfort, installe les dépendances avec `npm ci`, démarre `npm start` et vérifie `/api/health`. Render injecte le port ; le serveur écoute sur `0.0.0.0`.
+Le fichier `render.yaml` crée le service gratuit dans la région de Francfort, installe uniquement les dépendances d'exécution avec `npm ci --omit=dev`, démarre `npm start` et vérifie `/api/health`. Render injecte le port ; le serveur écoute sur `0.0.0.0`. Lighthouse CI reste un outil de développement et n'est pas installé dans l'instance publiée.
 
 ## Coût et limites
 
